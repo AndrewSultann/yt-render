@@ -11,6 +11,7 @@ import json
 import re
 import sys
 
+import soundfile as sf
 from faster_whisper import WhisperModel
 
 
@@ -21,7 +22,11 @@ def norm(w):
 def whisper_words(audio, names, model_name):
     model = WhisperModel(model_name, device="cpu", compute_type="int8")
     prompt = ", ".join(names) if names else None
-    segments, _ = model.transcribe(audio, language="en", word_timestamps=True, initial_prompt=prompt,
+    samples, rate = sf.read(audio, dtype="float32")  # 16 kHz mono wav made by ffmpeg; avoids PyAV version issues
+    if samples.ndim > 1:
+        samples = samples.mean(axis=1)
+    assert rate == 16000, f"expected 16 kHz audio, got {rate}"
+    segments, _ = model.transcribe(samples, language="en", word_timestamps=True, initial_prompt=prompt,
                                    vad_filter=True, beam_size=5)
     out = []
     for seg in segments:
