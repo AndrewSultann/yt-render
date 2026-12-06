@@ -1,0 +1,54 @@
+name: Self-test
+# Runs the whole finishing step on a fake episode whenever the "selftest" branch is pushed,
+# and saves the result (video, frames, log) to the "selftest-results" branch for review.
+on:
+  push:
+    branches: [selftest]
+permissions:
+  contents: write
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: render/requirements.txt
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/huggingface
+            ~/.cache/hyperframes
+            ~/.hyperframes
+          key: models-v1
+      - name: Install tools
+        run: |
+          command -v ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
+          pip install -q -r render/requirements.txt
+      - name: Finish a fake episode
+        env:
+          JOB: '0'
+          RENDER_SECRET: unused
+        run: |
+          set -o pipefail
+          selftest/make.sh "$RUNNER_TEMP/fake"
+          export SPEC_B64=$(base64 -w0 "$RUNNER_TEMP/fake/spec.json")
+          ( time render/run.sh ) 2>&1 | tee selftest.log
+      - name: Save results
+        if: always()
+        run: |
+          mkdir -p results && cp -f selftest.log results/ 2>/dev/null || true
+          if [ -f out/final.mp4 ]; then
+            cp out/final.mp4 out/words.json results/
+            for t in 2 7 12 18 25 31; do ffmpeg -loglevel error -y -ss $t -i out/final.mp4 -frames:v 1 -vf scale=360:-1 results/frame-$t.png; done
+            ffprobe -v error -show_entries format=duration:stream=codec_name,width,height -of compact out/final.mp4 > results/probe.txt
+          fi
+          git config user.name "selftest" && git config user.email "selftest@users.noreply.github.com"
+          git checkout --orphan selftest-results && git rm -rqf --cached . && git add -f results && git commit -qm "Self-test $(date -u +%FT%TZ)"
+          git push -f origin selftest-results
