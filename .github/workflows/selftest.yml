@@ -38,6 +38,7 @@ jobs:
         run: |
           set -o pipefail
           selftest/make.sh "$RUNNER_TEMP/fake"
+          export HYPERFRAMES_PYTHON="$(command -v python3)"
           export SPEC_B64=$(base64 -w0 "$RUNNER_TEMP/fake/spec.json")
           ( time render/run.sh ) 2>&1 | tee selftest.log
       - name: Save results

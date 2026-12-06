@@ -43,7 +43,9 @@ jobs:
           JOB: ${{ inputs.job }}
           SPEC_B64: ${{ inputs.spec }}
           RENDER_SECRET: ${{ secrets.RENDER_SECRET }}
-        run: render/run.sh
+        run: |
+          export HYPERFRAMES_PYTHON="$(command -v python3)"
+          render/run.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
