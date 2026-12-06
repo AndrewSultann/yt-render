@@ -6,7 +6,7 @@ import html
 import json
 import sys
 
-CHUNK_MAX_WORDS = 4      # words on screen at once
+CHUNK_MAX_WORDS = 3      # words on screen at once
 CHUNK_MAX_GAP = 0.6      # a pause longer than this starts a new caption
 END_CARD = 3.0           # seconds
 
@@ -86,7 +86,7 @@ def main():
       .clip {{ position: absolute; }}
       #ep {{ left: 0; top: 0; width: 1080px; height: 1920px; object-fit: cover; }}
       .caption {{ left: 90px; right: 90px; top: {top}px; text-align: center; z-index: 5;
-        font-family: "Montserrat", sans-serif; font-weight: 800; font-size: 66px; line-height: 1.18; color: #fff;
+        font-family: "Montserrat", sans-serif; font-weight: 800; font-size: 64px; line-height: 1.18; color: #fff;
         text-transform: uppercase; letter-spacing: 0.01em; }}
       .word {{ display: inline-block; margin: 0 .1em; -webkit-text-stroke: 10px #000; paint-order: stroke fill;
         text-shadow: 0 6px 18px rgba(0,0,0,.55); transform-origin: 50% 60%; }}

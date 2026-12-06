@@ -1,14 +1,19 @@
-"""Adds one fixed narrator voice (Kokoro, through HyperFrames) over the episode.
+"""Adds one fixed narrator voice and cinematic sound accents (Kokoro, through HyperFrames) over the episode.
 
 Each narrator line is spoken at the start of its own shot. The video's own sound (music, effects and the
 characters' on-camera lines) is turned down under the narrator and comes back up between lines.
 If the narration would run into the final seconds, it is sped up slightly (at most 15%) so the
 cliffhanger is left on screen with music only.
 
+Sound accents (spec "sfx": true), made with FFmpeg so there is nothing to license:
+a whoosh into the hook, a swell at the halfway cut, a deep impact on the cliffhanger shot and a
+sub-bass drop into the end card.
+
 usage: python narrate.py spec.json episode.mp4 out.mp4 workdir
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
 
@@ -35,6 +40,42 @@ def has_audio(path):
     return bool(out)
 
 
+SFX = {
+    "impact": ["-f", "lavfi", "-i", "aevalsrc='0.9*sin(2*PI*(52*t-9*t*t))*exp(-1.6*t)+0.5*sin(2*PI*(104*t-18*t*t))*exp(-3*t)':s=48000:d=2.6",
+               "-f", "lavfi", "-i", "anoisesrc=color=brown:d=2.6:a=0.6", "-filter_complex",
+               "[1:a]afade=t=out:st=0:d=0.5,lowpass=f=900[n];[0:a][n]amix=inputs=2:normalize=0,aecho=0.8:0.6:120|260:0.35|0.2,"
+               "afade=t=out:st=1.6:d=1,loudnorm=I=-12:TP=-1[a]", "-map", "[a]"],
+    "whoosh": ["-f", "lavfi", "-i", "anoisesrc=color=pink:d=1.4:a=0.8", "-af",
+               "highpass=f=250,lowpass=f=5000,afade=t=in:st=0:d=0.9:curve=exp,afade=t=out:st=0.9:d=0.5,aecho=0.8:0.5:90:0.3,loudnorm=I=-18:TP=-2"],
+    "drop": ["-f", "lavfi", "-i", "aevalsrc='sin(2*PI*(48*t-6*t*t))*exp(-1.1*t)':s=48000:d=3", "-af",
+             "afade=t=in:st=0:d=0.03,afade=t=out:st=2:d=1,loudnorm=I=-14:TP=-1"],
+}
+
+
+def add_sfx(spec, video, out, work):
+    """Lays the sound accents over the finished mix at fixed story moments."""
+    total = duration(video)
+    lines = spec.get("lines", [])
+    cliff = lines[-1]["start"] if lines else total * 0.75
+    # (effect, time in seconds, volume); the whoosh peaks ~0.9 s after it starts
+    cues = [("whoosh", 0.0, 0.55), ("whoosh", max(0.0, total / 2 - 0.9), 0.45),
+            ("impact", cliff, 0.9), ("drop", max(0.0, total - 1.2), 0.8)]
+    inputs, chains, labels = ["-i", video], [], []
+    for i, (name, at, vol) in enumerate(cues, start=1):
+        wav = os.path.join(work, f"sfx-{name}.wav")
+        if not os.path.exists(wav):
+            run(["ffmpeg", "-loglevel", "error", "-y", *SFX[name], wav])
+        inputs += ["-i", wav]
+        chains.append(f"[{i}:a]aresample=48000,aformat=channel_layouts=stereo,volume={vol},adelay={int(at * 1000)}:all=1[s{i}]")
+        labels.append(f"[s{i}]")
+    base = "[0:a]aresample=48000,aformat=channel_layouts=stereo[base]" if has_audio(video) else \
+        f"anullsrc=r=48000:cl=stereo,atrim=0:{total:.3f}[base]"
+    fc = base + ";" + ";".join(chains) + f";[base]{''.join(labels)}amix=inputs={len(labels) + 1}:normalize=0:duration=first,alimiter=limit=0.95[a]"
+    run(["ffmpeg", "-loglevel", "error", "-y", *inputs, "-filter_complex", fc, "-map", "0:v", "-map", "[a]",
+         "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out])
+    print(f"sfx: whoosh 0s, swell {total / 2 - 0.9:.1f}s, impact {cliff:.1f}s, drop {total - 1.2:.1f}s")
+
+
 def place(lines, durs, total, tempo):
     starts, prev_end = [], 0.0
     for ln, d in zip(lines, durs):
@@ -47,10 +88,19 @@ def place(lines, durs, total, tempo):
 def main():
     spec_path, video, out, work = sys.argv[1:5]
     spec = json.load(open(spec_path))
+    if spec.get("sfx"):
+        mixed = os.path.join(work, "voiced.mp4")
+        narrate(spec, video, mixed, work)
+        add_sfx(spec, mixed, out, work)
+    else:
+        narrate(spec, video, out, work)
+
+
+def narrate(spec, video, out, work):
     nar = spec.get("narrator") or {}
     lines = [ln for ln in spec.get("lines", []) if not ln.get("speaker")]
     if not nar or not lines:
-        os.replace(video, out) if video != out else None
+        shutil.copyfile(video, out)
         print("narrate: no narrator for this channel")
         return
     total = duration(video)

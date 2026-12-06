@@ -16,5 +16,5 @@ cat > "$D/spec.json" <<JSON
  "names": ["Lady Vivienne Ashford", "Arthur Hale", "Lord Edmund Ashford"],
  "end_card": {"series": "The Whiskers of Ashford Hall", "next": "Episode 2 · Tomorrow", "cta": "Follow so you don't miss it"},
  "whisper_model": "small.en", "caption_style": {"accent": "#E8C46A"},
- "narrator": {"engine": "kokoro", "voice": "bm_george", "speed": 0.95}}
+ "narrator": {"engine": "kokoro", "voice": "bm_george", "speed": 0.95}, "sfx": true}
 JSON
