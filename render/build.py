@@ -38,10 +38,20 @@ def main():
     top = int(style.get("top", 1180))   # px from the top of a 1080x1920 frame; Shorts buttons cover the lower part
 
     cap_html, cap_js = [], []
-    for ci, ch in enumerate(chunks(words)):
-        start = max(0.0, ch[0]["s"] - 0.05)
-        nxt_end = min(D, ch[-1]["e"] + 0.35)
-        dur = round(max(0.3, nxt_end - start), 3)
+    groups = chunks(sorted(words, key=lambda w: w["s"]))
+    # Never two captions on screen at once: each one starts after the previous ends, and ends before the next starts.
+    spans_t, prev_end = [], 0.0
+    for ci, ch in enumerate(groups):
+        start = max(0.0, ch[0]["s"] - 0.05, prev_end + 0.02)
+        end = min(D, ch[-1]["e"] + 0.35)
+        if ci + 1 < len(groups):
+            end = min(end, groups[ci + 1][0]["s"] - 0.07)
+        end = max(end, start + 0.25)
+        spans_t.append((start, end))
+        prev_end = end
+    for ci, ch in enumerate(groups):
+        start, end = spans_t[ci]
+        dur = round(end - start, 3)
         spans = []
         for wi, w in enumerate(ch):
             wid = f"w{ci}_{wi}"
