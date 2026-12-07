@@ -24,8 +24,26 @@ send() { # send back the finished video, or an error (skipped when there is no c
 }
 trap 'send "" "Render step failed on GitHub (see the Actions log for job $JOB)"' ERR
 
-SRC="$(spec video_url)"
-if [[ "$SRC" == file://* ]]; then cp "${SRC#file://}" "$W/source.mp4"; else curl -sSL --fail --retry 3 -o "$W/source.mp4" "$SRC"; fi
+fetch() { if [[ "$1" == file://* ]]; then cp "${1#file://}" "$2"; else curl -sSL --fail --retry 3 -o "$2" "$1"; fi; }
+mapfile -t URLS < <(python3 -c "import json;d=json.load(open('$W/spec.json'));print('\n'.join(d.get('video_urls') or [d['video_url']]))")
+for i in "${!URLS[@]}"; do
+  fetch "${URLS[$i]}" "$W/raw$i.mp4"
+  # same size, frame rate and sound format for every clip (adds silence if a clip has no sound)
+  VF="scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,fps=24,setsar=1"
+  ENC=(-c:v libx264 -preset veryfast -crf 16 -pix_fmt yuv420p -c:a aac -ar 48000 -ac 2 -b:a 192k)
+  if [ -n "$(ffprobe -v error -select_streams a -show_entries stream=index -of csv=p=0 "$W/raw$i.mp4")" ]; then
+    ffmpeg -loglevel error -y -i "$W/raw$i.mp4" -map 0:v:0 -map 0:a:0 -vf "$VF" "${ENC[@]}" "$W/part$i.mp4"
+  else # no sound in this clip: add silence so the clips join cleanly
+    ffmpeg -loglevel error -y -i "$W/raw$i.mp4" -f lavfi -i anullsrc=r=48000:cl=stereo -map 0:v:0 -map 1:a -shortest -vf "$VF" "${ENC[@]}" "$W/part$i.mp4"
+  fi
+done
+if [ "${#URLS[@]}" -gt 1 ]; then
+  printf "file '%s'\n" "$W"/part*.mp4 > "$W/parts.txt"
+  ffmpeg -loglevel error -y -f concat -safe 0 -i "$W/parts.txt" -c copy "$W/source.mp4"
+  echo "joined ${#URLS[@]} clips"
+else
+  mv "$W/part0.mp4" "$W/source.mp4"
+fi
 # even keyframes make frame-accurate seeking fast and reliable
 ffmpeg -loglevel error -y -i "$W/source.mp4" -c:v libx264 -preset veryfast -crf 16 -g 24 -pix_fmt yuv420p -c:a aac -b:a 192k -movflags +faststart "$W/even.mp4"
 # fixed narrator voice (Kokoro), mixed over the video's own sound
