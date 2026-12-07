@@ -98,7 +98,12 @@ def main():
 
 def narrate(spec, video, out, work):
     nar = spec.get("narrator") or {}
-    lines = [ln for ln in spec.get("lines", []) if not ln.get("speaker")]
+    if spec.get("voice_all"):
+        # The video has no audio of its own (copyright fallback): read every line, characters included.
+        nar = nar or {"voice": "af_heart", "speed": 1.0}
+        lines = list(spec.get("lines", []))
+    else:
+        lines = [ln for ln in spec.get("lines", []) if not ln.get("speaker")]
     if not nar or not lines:
         shutil.copyfile(video, out)
         print("narrate: no narrator for this channel")
