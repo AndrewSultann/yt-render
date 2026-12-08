@@ -37,8 +37,14 @@ for i in "${!URLS[@]}"; do
     ffmpeg -loglevel error -y -i "$W/raw$i.mp4" -f lavfi -i anullsrc=r=48000:cl=stereo -map 0:v:0 -map 1:a -shortest -vf "$VF" "${ENC[@]}" "$W/part$i.mp4"
   fi
 done
+# each clip's real length, in order (narration lines that belong to a clip start on it)
+: > "$W/parts.txt"; LENS=()
+for i in "${!URLS[@]}"; do
+  printf "file '%s'\n" "$W/part$i.mp4" >> "$W/parts.txt"
+  LENS+=("$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$W/part$i.mp4")")
+done
+(IFS=,; echo "[${LENS[*]}]") > "$W/clips.json"
 if [ "${#URLS[@]}" -gt 1 ]; then
-  printf "file '%s'\n" "$W"/part*.mp4 > "$W/parts.txt"
   ffmpeg -loglevel error -y -f concat -safe 0 -i "$W/parts.txt" -c copy "$W/source.mp4"
   echo "joined ${#URLS[@]} clips"
 else

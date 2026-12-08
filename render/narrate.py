@@ -110,6 +110,16 @@ def narrate(spec, video, out, work):
         return
     total = duration(video)
     voice, speed = nar.get("voice", "bm_george"), str(nar.get("speed", 1.0))
+    # One clip per beat: start each line on its own clip, using the clips' real lengths.
+    clips_file = os.path.join(work, "clips.json")
+    if os.path.exists(clips_file) and all("clip" in ln for ln in lines):
+        bounds, t = [], 0.0
+        for d in json.load(open(clips_file)):
+            bounds.append((t, t + d))
+            t += d
+        for ln in lines:
+            if ln["clip"] < len(bounds):
+                ln["start"], ln["end"] = bounds[ln["clip"]]
 
     wavs, durs = [], []
     for i, ln in enumerate(lines):
