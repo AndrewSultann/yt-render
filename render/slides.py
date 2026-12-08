@@ -12,6 +12,8 @@ import os
 import subprocess
 import sys
 
+import voice as V
+
 HF = ["npx", "--yes", "hyperframes@0.10.15"]
 FPS = 24
 LEAD_IN = 0.25   # narrate.py starts each line this long after its clip starts
@@ -53,15 +55,14 @@ def main():
     slides = spec["slides"]
     lines = [ln for ln in spec["lines"] if not ln.get("speaker")]
     nar = spec.get("narrator") or {}
-    voice, speed = nar.get("voice", "bm_george"), str(nar.get("speed", 1.0))
     if len(slides) != len(lines):
         sys.exit(f"slides: {len(slides)} images but {len(lines)} lines")
 
     lens = []
     for i, (url, ln) in enumerate(zip(slides, lines)):
         txt, wav = os.path.join(work, f"line{i}.txt"), os.path.join(work, f"line{i}.wav")
+        V.speak(ln["text"], nar, wav, work)
         open(txt, "w").write(ln["text"])
-        run(HF + ["tts", "--text-file", txt, "--voice", voice, "--speed", speed, "--output", wav])
         length = LEAD_IN + duration(wav) + BREATH + (LAST_HOLD if i == len(slides) - 1 else 0)
         frames = max(FPS, round(length * FPS))
         length = frames / FPS
@@ -83,7 +84,7 @@ def main():
     json.dump(lens, open(os.path.join(work, "clips.json"), "w"))
     run(["ffmpeg", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", os.path.join(work, "parts.txt"),
          "-c", "copy", os.path.join(work, "source.mp4")])
-    print(f"slides: {len(slides)} images, {sum(lens):.1f}s, voice {voice}")
+    print(f"slides: {len(slides)} images, {sum(lens):.1f}s, voice {V.label(nar)}")
 
 
 if __name__ == "__main__":

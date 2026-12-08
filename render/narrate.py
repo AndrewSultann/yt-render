@@ -17,6 +17,8 @@ import shutil
 import subprocess
 import sys
 
+import voice as V
+
 HF = ["npx", "--yes", "hyperframes@0.10.15"]
 LEAD_IN = 0.25      # seconds after a shot starts before its line begins
 GAP = 0.2           # minimum pause between two narrator lines
@@ -127,8 +129,8 @@ def narrate(spec, video, out, work):
         wav = os.path.join(work, f"line{i}.wav")
         # slides.py may already have voiced this exact line with this voice: reuse it
         if not (os.path.exists(wav) and os.path.exists(txt) and open(txt).read() == ln["text"] and spec.get("slides")):
+            V.speak(ln["text"], nar, wav, work)
             open(txt, "w").write(ln["text"])
-            run(HF + ["tts", "--text-file", txt, "--voice", voice, "--speed", speed, "--output", wav])
         wavs.append(wav)
         durs.append(duration(wav))
 
@@ -138,7 +140,7 @@ def narrate(spec, video, out, work):
         need = (sum(durs)) / max(0.5, sum(durs) - (end - (total - TAIL)))
         tempo = min(MAX_TEMPO, max(1.0, need))
         starts, fits, end = place(lines, durs, total, tempo)
-    print(f"narrate: {len(lines)} lines, voice {voice}, tempo {tempo:.2f}, narration ends at {end:.1f}s of {total:.1f}s")
+    print(f"narrate: {len(lines)} lines, voice {V.label(nar)}, tempo {tempo:.2f}, narration ends at {end:.1f}s of {total:.1f}s")
 
     # one narration track: each line delayed to its start
     inputs, chains, labels = [], [], []
