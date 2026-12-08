@@ -152,6 +152,33 @@ def narrate(spec, video, out, work):
          ";".join(chains) + f";{''.join(labels)}amix=inputs={len(labels)}:normalize=0,apad=whole_dur={total:.3f},"
          f"atrim=0:{total:.3f},loudnorm=I=-15:TP=-1.5:LRA=7[out]", "-map", "[out]", "-ar", "48000", narration])
 
+    # optional background music: looped, quiet, faded in and out, then ducked with the video's sound
+    music = None
+    if spec.get("music"):
+        music = os.path.join(work, "music.audio")
+        try:
+            if spec["music"].startswith("file://"):
+                shutil.copyfile(spec["music"][7:], music)
+            else:
+                run(["curl", "-sSL", "--fail", "--retry", "3", "-o", music, spec["music"]])
+        except Exception as ex:  # no music is better than no video
+            print(f"music: could not fetch ({ex}), continuing without")
+            music = None
+    if music and has_audio(video):
+        lufs = float(spec.get("music_lufs", -29))
+        fc = ("[1:a]asplit=2[sc][nar];"
+              "[0:a]aresample=48000,volume=0.85[v];"
+              f"[2:a]aresample=48000,aformat=channel_layouts=stereo,atrim=0:{total:.3f},asetpts=PTS-STARTPTS,"
+              f"loudnorm=I={lufs}:TP=-6:LRA=11,afade=t=in:d=2,afade=t=out:st={max(0.0, total - 2.5):.3f}:d=2.5[m];"
+              "[v][m]amix=inputs=2:normalize=0:duration=first[bg];"
+              "[bg][sc]sidechaincompress=threshold=0.03:ratio=4:attack=30:release=600:makeup=1[duck];"
+              "[duck][nar]amix=inputs=2:normalize=0:duration=first,alimiter=limit=0.95[a]")
+        run(["ffmpeg", "-loglevel", "error", "-y", "-i", video, "-i", narration, "-stream_loop", "-1", "-i", music,
+             "-filter_complex", fc, "-map", "0:v", "-map", "[a]", "-t", f"{total:.3f}",
+             "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out])
+        print(f"music: mixed at {lufs} LUFS under the narrator")
+        return
+
     # duck the video's own sound under the narrator, then mix
     if has_audio(video):
         fc = ("[1:a]asplit=2[sc][nar];"
