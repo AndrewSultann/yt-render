@@ -1,21 +1,22 @@
 #!/usr/bin/env bash
-# Builds a fake 30 s episode (test pattern + soft music + one on-screen line) and a spec, to test the whole finishing step.
+# Self-test: a Bite of History job made one clip per beat (4 clips of different lengths, each a different
+# colour, Grok-style music, no voice). The spec plans 6/7/7/8 s, the last clip really runs 9 s.
 set -euo pipefail
 D="$1"; mkdir -p "$D"
-ffmpeg -loglevel error -y -f lavfi -i "testsrc2=s=480x864:r=24:d=15" \
-  -f lavfi -i "sine=f=220:d=15,volume=0.25" -f lavfi -i "sine=f=330:d=15,volume=0.15" \
-  -filter_complex "[1:a][2:a]amix=inputs=2[a]" -map 0:v -map "[a]" -c:v libx264 -pix_fmt yuv420p -c:a aac "$D/clip1.mp4"
-ffmpeg -loglevel error -y -f lavfi -i "smptebars=s=480x864:r=24:d=15" -c:v libx264 -pix_fmt yuv420p "$D/clip2.mp4"
+i=0
+for spec in "red:6" "green:7" "blue:7" "yellow:9"; do
+  c="${spec%%:*}"; s="${spec##*:}"
+  ffmpeg -loglevel error -y -f lavfi -i "color=c=$c:s=480x864:r=24:d=$s" -f lavfi -i "sine=f=$((220 + i * 40)):d=$s,volume=0.15" \
+    -map 0:v -map 1:a -c:v libx264 -pix_fmt yuv420p -c:a aac "$D/clip$i.mp4"
+  i=$((i + 1))
+done
 cat > "$D/spec.json" <<JSON
-{"job": 0, "video_url": "file://$D/clip1.mp4", "video_urls": ["file://$D/clip1.mp4", "file://$D/clip2.mp4"], "callback": "",
+{"job": 0, "video_url": "file://$D/clip0.mp4", "video_urls": ["file://$D/clip0.mp4", "file://$D/clip1.mp4", "file://$D/clip2.mp4", "file://$D/clip3.mp4"], "callback": "",
  "lines": [
-  {"text": "On the night Lord Ashford died, a storm broke over the Hall.", "speaker": null, "start": 0, "end": 5},
-  {"text": "With his last breath, he called for no one but his butler.", "speaker": null, "start": 5, "end": 10},
-  {"text": "Give it to the boy. Promise me.", "speaker": "edmund", "start": 10, "end": 15},
-  {"text": "Arthur promised. But he was not alone.", "speaker": null, "start": 15, "end": 22.5},
-  {"text": "Lady Vivienne saw everything. And she wanted that envelope.", "speaker": null, "start": 22.5, "end": 30}],
- "names": ["Lady Vivienne Ashford", "Arthur Hale", "Lord Edmund Ashford"],
- "end_card": {"series": "The Whiskers of Ashford Hall", "next": "Episode 2 · Tomorrow", "cta": "Follow so you don't miss it"},
- "whisper_model": "small.en", "caption_style": {"accent": "#E8C46A"},
- "narrator": {"engine": "kokoro", "voice": "bm_george", "speed": 0.95}, "sfx": true}
+  {"text": "She expected the bar in her dough to melt away.", "speaker": null, "start": 0, "end": 6, "clip": 0},
+  {"text": "Massachusetts, 1938. Ruth Wakefield chopped chocolate into her cookie dough.", "speaker": null, "start": 6, "end": 13, "clip": 1},
+  {"text": "Instead of melting, every piece held its shape.", "speaker": null, "start": 13, "end": 20, "clip": 2},
+  {"text": "She sold Nestle the recipe, for a lifetime supply of chocolate.", "speaker": null, "start": 20, "end": 28, "clip": 3}],
+ "names": [], "end_card": {"series": "Bite of History", "next": "New story tomorrow", "cta": "Follow for a food story every day"},
+ "whisper_model": "small.en", "caption_style": {"accent": "#F5B14C"}, "narrator": {"engine": "kokoro", "voice": "am_michael", "speed": 1}, "sfx": false, "voice_all": false}
 JSON
