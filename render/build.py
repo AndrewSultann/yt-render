@@ -72,6 +72,7 @@ def main():
           <div class="series">{html.escape(card.get("series", ""))}</div>
           <div class="rule"></div>
           <div class="next">{html.escape(card.get("next", ""))}</div>
+          {f'<div class="tag">{html.escape(card["tag"])}</div>' if card.get("tag") else ''}
           <div class="cta">{html.escape(card.get("cta", "Follow so you don't miss it"))}</div>
         </div>
       </div>"""
@@ -80,6 +81,7 @@ def main():
       tl.fromTo("#card .series", {{opacity: 0, y: 30}}, {{opacity: 1, y: 0, duration: 0.6, ease: "power3.out"}}, {D + 0.15});
       tl.fromTo("#card .rule", {{scaleX: 0}}, {{scaleX: 1, duration: 0.5, ease: "power2.out"}}, {D + 0.5});
       tl.fromTo("#card .next", {{opacity: 0, y: 20}}, {{opacity: 1, y: 0, duration: 0.5, ease: "power3.out"}}, {D + 0.75});
+      tl.fromTo("#card .tag", {{opacity: 0}}, {{opacity: 1, duration: 0.5}}, {D + 1.05});
       tl.fromTo("#card .cta", {{opacity: 0}}, {{opacity: 1, duration: 0.5}}, {D + 1.3});"""
 
     page = f"""<!doctype html>
@@ -106,7 +108,8 @@ def main():
       #card .card-text {{ position: absolute; left: 80px; right: 80px; top: 640px; text-align: center; color: #f6ead0; }}
       #card .series {{ font-family: "Playfair Display", serif; font-style: italic; font-weight: 600; font-size: 92px; line-height: 1.08; }}
       #card .rule {{ width: 260px; height: 3px; margin: 44px auto; background: #c9a45c; transform-origin: center; }}
-      #card .next {{ font-family: "Montserrat", sans-serif; font-weight: 800; font-size: 50px; letter-spacing: .08em; text-transform: uppercase; color: #fff; }}
+      #card .next {{ font-family: "Montserrat", sans-serif; font-weight: 800; font-size: 44px; line-height: 1.2; letter-spacing: .06em; text-transform: uppercase; color: #fff; }}
+      #card .tag {{ margin-top: 22px; font-family: "Playfair Display", serif; font-style: italic; font-size: 40px; line-height: 1.25; color: rgba(255,255,255,.85); }}
       #card .cta {{ margin-top: 34px; font-family: "Montserrat", sans-serif; font-weight: 800; font-size: 36px; letter-spacing: .06em; color: #c9a45c; text-transform: uppercase; }}
     </style>
   </head>

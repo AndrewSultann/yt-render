@@ -25,7 +25,13 @@ send() { # send back the finished video, or an error (skipped when there is no c
 trap 'send "" "Render step failed on GitHub (see the Actions log for job $JOB)"' ERR
 
 fetch() { if [[ "$1" == file://* ]]; then cp "${1#file://}" "$2"; else curl -sSL --fail --retry 3 -o "$2" "$1"; fi; }
+if [ "$(spec slides)" != "" ] && [ "$(spec slides)" != "[]" ]; then
+  # story video: still paintings, one per narrator line (writes source.mp4 and clips.json)
+  python3 "$HERE/slides.py" "$W/spec.json" "$W"
+  URLS=()
+else
 mapfile -t URLS < <(python3 -c "import json;d=json.load(open('$W/spec.json'));print('\n'.join(d.get('video_urls') or [d['video_url']]))")
+fi
 for i in "${!URLS[@]}"; do
   fetch "${URLS[$i]}" "$W/raw$i.mp4"
   # same size, frame rate and sound format for every clip (adds silence if a clip has no sound)
@@ -38,6 +44,7 @@ for i in "${!URLS[@]}"; do
   fi
 done
 # each clip's real length, in order (narration lines that belong to a clip start on it)
+if [ "${#URLS[@]}" -gt 0 ]; then
 : > "$W/parts.txt"; LENS=()
 for i in "${!URLS[@]}"; do
   printf "file '%s'\n" "$W/part$i.mp4" >> "$W/parts.txt"
@@ -49,6 +56,7 @@ if [ "${#URLS[@]}" -gt 1 ]; then
   echo "joined ${#URLS[@]} clips"
 else
   mv "$W/part0.mp4" "$W/source.mp4"
+fi
 fi
 # even keyframes make frame-accurate seeking fast and reliable
 ffmpeg -loglevel error -y -i "$W/source.mp4" -c:v libx264 -preset veryfast -crf 16 -g 24 -pix_fmt yuv420p -c:a aac -b:a 192k -movflags +faststart "$W/even.mp4"

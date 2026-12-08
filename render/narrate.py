@@ -125,8 +125,10 @@ def narrate(spec, video, out, work):
     for i, ln in enumerate(lines):
         txt = os.path.join(work, f"line{i}.txt")
         wav = os.path.join(work, f"line{i}.wav")
-        open(txt, "w").write(ln["text"])
-        run(HF + ["tts", "--text-file", txt, "--voice", voice, "--speed", speed, "--output", wav])
+        # slides.py may already have voiced this exact line with this voice: reuse it
+        if not (os.path.exists(wav) and os.path.exists(txt) and open(txt).read() == ln["text"] and spec.get("slides")):
+            open(txt, "w").write(ln["text"])
+            run(HF + ["tts", "--text-file", txt, "--voice", voice, "--speed", speed, "--output", wav])
         wavs.append(wav)
         durs.append(duration(wav))
 
