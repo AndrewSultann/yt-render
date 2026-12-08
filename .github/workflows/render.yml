@@ -43,6 +43,7 @@ jobs:
           JOB: ${{ inputs.job }}
           SPEC_B64: ${{ inputs.spec }}
           RENDER_SECRET: ${{ secrets.RENDER_SECRET }}
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
         run: |
           export HYPERFRAMES_PYTHON="$(command -v python3)"
           render/run.sh
