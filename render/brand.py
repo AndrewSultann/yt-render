@@ -17,6 +17,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 W, H = 1080, 1920
 AREAS = {"wide": 608, "square": 1080, "tall": 1350}          # height of the video in the middle
+OVERLAY_H = 640                                              # 'overlay' / 'intro': the whole video, branding on a fade at the top
 GF = "https://github.com/google/fonts/raw/main/ofl/"
 FONTS = {                                                    # file, variation (for variable fonts)
     "cinzel": ("cinzel/Cinzel%5Bwght%5D.ttf", 700),
@@ -97,8 +98,16 @@ def draw_tracked(draw, x, y, text, font, fill, track):
     return x
 
 
-def top_band(spec, band_h, fonts, work):
-    img = Image.new("RGBA", (W, band_h), hexrgb(spec["bg"]))
+def top_band(spec, band_h, fonts, work, fade=False):
+    if fade:   # background colour fading from strong at the top to clear, so the video shows through
+        img = Image.new("RGBA", (W, band_h), (0, 0, 0, 0))
+        base = hexrgb(spec["bg"])[:3]
+        grad = Image.new("RGBA", (1, band_h))
+        for yy in range(band_h):
+            grad.putpixel((0, yy), base + (int(235 * max(0.0, 1 - (yy / band_h) ** 1.6)),))
+        img = grad.resize((W, band_h))
+    else:
+        img = Image.new("RGBA", (W, band_h), hexrgb(spec["bg"]))
     d = ImageDraw.Draw(img)
     fg, ac = hexrgb(spec["text"]), hexrgb(spec["accent"])
     blocks = []                       # (height, painter) stacked and centred
@@ -182,7 +191,7 @@ def top_band(spec, band_h, fonts, work):
     if total > band_h * 0.92 and blocks:                     # too tall: shrink the logo first, then drop it
         blocks = [b for b in blocks if b[0] < band_h * 0.3] if logo else blocks
         total = sum(h for h, _ in blocks) + gap * max(0, len(blocks) - 1)
-    y = max(0, (band_h - total) // 2)
+    y = max(0, (band_h - total) // 2) if not fade else int(band_h * 0.07)
     for h, paint in blocks:
         paint(y)
         y += h + gap
@@ -251,7 +260,28 @@ def main():
         if not src.startswith("/"):
             src = fetch(src, os.path.join(work, "video.mp4"))
         fonts = {"main": font_file(work, FONTS.get(spec.get("font"), FONTS["cinzel"])), "heavy": font_file(work, HEAVY)}
-        vh = AREAS.get(spec.get("area"), 608)
+        area = spec.get("area")
+        out = os.path.join(os.environ.get("GITHUB_WORKSPACE", work), "out", "post.mp4")
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        tail = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-maxrate", "6000k", "-bufsize", "12000k",
+                "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-movflags", "+faststart", out]
+        if area in ("overlay", "intro"):
+            top = top_band(spec, OVERLAY_H, fonts, work, fade=True)
+            tp = os.path.join(work, "top.png")
+            top.save(tp)
+            fade = ",fade=t=out:st=3:d=0.7:alpha=1" if area == "intro" else ""
+            vf = (f"[0:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1,fps=30[v0];"
+                  f"[1:v]format=rgba{fade}[t];[v0][t]overlay=0:0:shortest=1[v]")
+            cmd = ["ffmpeg", "-loglevel", "error", "-y", "-i", src, "-loop", "1", "-framerate", "30", "-i", tp,
+                   "-filter_complex", vf, "-map", "[v]", "-map", "0:a:0?"]
+            if int(spec.get("max_len") or 0) > 0:
+                cmd += ["-t", str(int(spec["max_len"]))]
+            subprocess.run(cmd + ["-shortest"] + tail, check=True)
+            fh = hashlib.sha256(open(out, "rb").read()).hexdigest()
+            job, ts, sig = sign(f"{fh}.{test}")
+            post(cb, {"job": job, "ts": ts, "sig": sig, "test": test}, out)
+            return
+        vh = AREAS.get(area, 608)
         rest = H - vh
         top_h = int(rest * 0.6) // 2 * 2
         bot_h = rest - top_h
