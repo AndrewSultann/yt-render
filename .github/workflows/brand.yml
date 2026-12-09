@@ -1,0 +1,44 @@
+name: Branded post
+on:
+  workflow_dispatch:
+    inputs:
+      job:
+        description: Video id on the server
+        required: true
+      spec:
+        description: Base64 JSON spec (video link, logo, texts, colours, callback)
+        required: true
+run-name: Branded post for video ${{ inputs.job }}
+concurrency:
+  group: brand-${{ inputs.job }}
+permissions:
+  contents: read
+jobs:
+  brand:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install tools
+        run: |
+          command -v ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
+          pip install -q "pillow>=10.4"
+      - name: Make the branded video
+        env:
+          JOB: ${{ inputs.job }}
+          SPEC_B64: ${{ inputs.spec }}
+          RENDER_SECRET: ${{ secrets.RENDER_SECRET }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/brand-$JOB"
+          echo "$SPEC_B64" | base64 -d > "$RUNNER_TEMP/brand-$JOB/spec.json"
+          python3 render/brand.py "$RUNNER_TEMP/brand-$JOB/spec.json" "$RUNNER_TEMP/brand-$JOB"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: brand-${{ inputs.job }}
+          path: out/
+          retention-days: 3
+          if-no-files-found: ignore
