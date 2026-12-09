@@ -98,7 +98,7 @@ def draw_tracked(draw, x, y, text, font, fill, track):
     return x
 
 
-def top_band(spec, band_h, fonts, work, fade=False):
+def top_band(spec, band_h, fonts, work, fade=False, auto=False):
     if fade:   # background colour fading from strong at the top to clear, so the video shows through
         img = Image.new("RGBA", (W, band_h), (0, 0, 0, 0))
         base = hexrgb(spec["bg"])[:3]
@@ -191,18 +191,25 @@ def top_band(spec, band_h, fonts, work, fade=False):
     if total > band_h * 0.92 and blocks:                     # too tall: shrink the logo first, then drop it
         blocks = [b for b in blocks if b[0] < band_h * 0.3] if logo else blocks
         total = sum(h for h, _ in blocks) + gap * max(0, len(blocks) - 1)
-    y = max(0, (band_h - total) // 2) if not fade else int(band_h * 0.07)
+    pad = int(46 * max(scale, 0.6))
+    if auto:                         # the band is only as tall as its content
+        y = pad
+    else:
+        y = max(0, (band_h - total) // 2) if not fade else int(band_h * 0.07)
     for h, paint in blocks:
         paint(y)
         y += h + gap
+    if auto:
+        used = min(band_h, (total + 2 * pad) if blocks else 0) // 2 * 2
+        return img.crop((0, 0, W, used)) if used else None
     return img
 
 
-def bottom_band(spec, band_h, fonts):
+def bottom_band(spec, band_h, fonts, auto=False):
     img = Image.new("RGBA", (W, band_h), hexrgb(spec["bg"]))
     text = (spec.get("bottom") or "").upper().strip()
     if not text or band_h < 60:
-        return img
+        return None if auto else img
     d = ImageDraw.Draw(img)
     size = min(96, int(band_h * 0.28))
     while size > 30:
@@ -222,7 +229,12 @@ def bottom_band(spec, band_h, fonts):
             break
         size -= 4
     lh = int(size * 1.12)
-    y = (band_h - lh * len(lines)) // 2
+    if auto:
+        pad = int(size * 0.7)
+        band_h = (lh * min(2, len(lines)) + 2 * pad) // 2 * 2
+        img = Image.new("RGBA", (W, band_h), hexrgb(spec["bg"]))
+        d = ImageDraw.Draw(img)
+    y = (band_h - lh * min(2, len(lines))) // 2
     for l in lines[:2]:
         d.text(((W - d.textlength(l, font=f)) / 2, y), l, font=f, fill=hexrgb(spec["text"]))
         y += lh
@@ -281,12 +293,20 @@ def main():
             job, ts, sig = sign(f"{fh}.{test}")
             post(cb, {"job": job, "ts": ts, "sig": sig, "test": test}, out)
             return
-        vh = AREAS.get(area, 608)
-        rest = H - vh
-        top_h = int(rest * 0.6) // 2 * 2
-        bot_h = rest - top_h
-        top = top_band(spec, top_h, fonts, work)
-        bot = bottom_band(spec, bot_h, fonts)
+        if area == "auto":   # bands only as tall as their text; the video gets everything else
+            top = top_band(spec, 620, fonts, work, auto=True)
+            bot = bottom_band(spec, 400, fonts, auto=True)
+            top = top if top is not None else Image.new("RGBA", (W, 2), hexrgb(spec["bg"]))
+            bot = bot if bot is not None else Image.new("RGBA", (W, 2), hexrgb(spec["bg"]))
+            top_h, bot_h = top.height, bot.height
+            vh = (H - top_h - bot_h) // 2 * 2
+        else:
+            vh = AREAS.get(area, 608)
+            rest = H - vh
+            top_h = int(rest * 0.6) // 2 * 2
+            bot_h = rest - top_h
+            top = top_band(spec, top_h, fonts, work)
+            bot = bottom_band(spec, bot_h, fonts)
         tp, bp = os.path.join(work, "top.png"), os.path.join(work, "bottom.png")
         top.save(tp)
         bot.save(bp)
