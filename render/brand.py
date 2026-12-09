@@ -24,6 +24,8 @@ FONTS = {                                                    # file, variation (
     "anton": ("anton/Anton-Regular.ttf", None),
     "bebas": ("bebasneue/BebasNeue-Regular.ttf", None),
     "montserrat": ("montserrat/Montserrat%5Bwght%5D.ttf", 800),
+    "playfair": ("playfairdisplay/PlayfairDisplay%5Bwght%5D.ttf", 700),
+    "dmserif": ("dmserifdisplay/DMSerifDisplay-Regular.ttf", None),
 }
 HEAVY = ("montserrat/Montserrat%5Bwght%5D.ttf", 900)        # the bottom line (weight axis)
 
