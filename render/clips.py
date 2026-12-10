@@ -252,6 +252,7 @@ Rules:
 - End right after the payoff (laugh, reveal, reaction), not in the middle of a sentence.
 - Prefer the highest tension: high heat plus a clear payoff. Funny, shocking, angry, wholesome, hype, a crazy story, a strong opinion.
 - A moment needs build-up and a payoff: start a few seconds before the tension rises, end just after it lands.
+- Prefer moments that chain open loops: a line that makes viewers think "wait, what?", answered by a line that raises a new question, again and again, until the payoff closes the last one.
 - {('The main subject must be ' + spec['focus'] + '.') if spec.get('focus') else ''}
 - {('Skip any moment where someone says: ' + ', '.join(spec['banned']) + '.') if spec.get('banned') else ''}
 - Skip anything negative or mocking about the creator, gambling, or anything unsafe for advertisers.
@@ -263,7 +264,7 @@ For each moment give:
 - caption: one short English post caption (under 110 characters), {('naming ' + ' or '.join(spec['names'])) if spec.get('names') else 'naming who is in the clip'}, no hashtags
 - score: 0-100, how likely it goes viral
 - payoff: the second (from the transcript times) where the big moment lands
-- setup: one sentence (max 14 words) a narrator says before the clip, giving context the viewer needs and making them curious. Do not spoil the payoff. Plain, conversational English.
+- setup: one sentence (max 14 words) a narrator says before the clip. It must OPEN A LOOP: give the context the viewer needs as a question they now need answered ("He thought it was a normal fan. It wasn't."). Never spoil the payoff. Plain, conversational English.
 - pops: 1 or 2 short reactions shown on screen at key seconds, like a friend watching along: [{{"at": seconds, "text": "max 5 words"}}]
 - question: a short question shown at the end that makes people comment (max 8 words)
 
