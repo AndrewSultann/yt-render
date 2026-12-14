@@ -57,7 +57,7 @@ def main():
     w, m = int(ov.get("width", 230)), int(ov.get("margin", 36))
     corner = ov.get("corner", "bottom-right")
     x = f"W-w-{m}" if "right" in corner else str(m)
-    y = f"H-h-{m}" if "bottom" in corner else str(m)
+    y = f"H-h-{m}" if "bottom" in corner else str(int(ov.get("margin_top", m)))  # Shorts: below YouTube's top icons
 
     args = ["ffmpeg", "-loglevel", "error", "-y", "-i", src]
     chains, last = [], "[0:v]"
@@ -70,8 +70,7 @@ def main():
         f = [f"scale={w}:-1:flags=lanczos", "format=rgba"]
         if i > 0:
             f.append(f"fade=t=in:st=0:d={FADE}:alpha=1")
-        if i < len(segs) - 1:
-            f.append(f"fade=t=out:st={max(0.0, d - FADE):.3f}:d={FADE}:alpha=1")
+        f.append(f"fade=t=out:st={max(0.0, d - FADE):.3f}:d={FADE}:alpha=1")  # the last one fades out too
         f.append(f"setpts=PTS-STARTPTS+{a:.3f}/TB")
         chains.append(f"[{i + 1}:v]" + ",".join(f) + f"[o{i}]")
         nxt = f"[v{i}]"

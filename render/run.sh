@@ -82,6 +82,9 @@ cp "$HERE/hyperframes.json" "$W/project/hyperframes.json"
 echo "{\"id\":\"job-$JOB\",\"name\":\"job-$JOB\"}" > "$W/project/meta.json"
 python3 "$HERE/build.py" "$W/spec.json" "$W/words.json" "$DUR" "$W/project"
 npx --yes hyperframes@0.10.15 render "$W/project" -o "$W/final.mp4" -q delivery --quiet
+if [ -n "$(spec overlay)" ]; then # Andrew's overlay (channels that use it): small, in a top corner
+  python3 "$HERE/overlay.py" "$W/spec.json" "$W/clips.json" "$W/final.mp4" "$W/final-ov.mp4" && mv "$W/final-ov.mp4" "$W/final.mp4"
+fi
 mkdir -p "$GITHUB_WORKSPACE/out" && cp "$W/final.mp4" "$W/words.json" "$GITHUB_WORKSPACE/out/"; cp "$W"/narration.wav "$GITHUB_WORKSPACE/out/" 2>/dev/null || true
 trap - ERR
 send "$W/final.mp4"

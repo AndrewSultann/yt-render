@@ -1,0 +1,67 @@
+name: Ideas Bank
+# Two directions, through the "ideas" branch:
+#  - dashboard -> here (workflow_dispatch): saves the open ideas and comments to inbox.json for Claude to read.
+#  - Claude -> dashboard (push of drafts/*.json to the "ideas" branch): posts each changed draft to the
+#    dashboard, signed with RENDER_SECRET. This file must also be on the "ideas" branch for the push trigger.
+on:
+  workflow_dispatch:
+    inputs:
+      payload:
+        description: base64 JSON from the dashboard
+        required: true
+  push:
+    branches: [ideas]
+    paths: ['drafts/**']
+permissions:
+  contents: write
+concurrency:
+  group: ideas
+  cancel-in-progress: false
+jobs:
+  inbox:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ideas
+      - name: Save the inbox
+        env:
+          PAYLOAD: ${{ inputs.payload }}
+        run: |
+          echo "$PAYLOAD" | base64 -d | python3 -c "import json,sys; d=json.load(sys.stdin); json.dump(d, open('inbox.json','w'), ensure_ascii=False, indent=2); print(len(d.get('ideas',[])), 'open ideas')"
+          git config user.name "ideas-bank" && git config user.email "ideas-bank@users.noreply.github.com"
+          git add inbox.json
+          git diff --cached --quiet || (git commit -qm "Inbox $(date -u +%FT%TZ)" && git push -q)
+  send:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Post the new drafts to the dashboard
+        env:
+          RENDER_SECRET: ${{ secrets.RENDER_SECRET }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          URL=$(python3 -c "import json; print(json.load(open('inbox.json')).get('callback',''))" 2>/dev/null || true)
+          [ -n "$URL" ] || URL="https://automation.theplusagency.com/idea_done.php"
+          if git cat-file -e "$BEFORE" 2>/dev/null; then
+            FILES=$(git diff --name-only --diff-filter=AM "$BEFORE" HEAD -- drafts/ | grep '\.json$' || true)
+          else
+            FILES=$(git ls-files drafts/ | grep '\.json$' || true)
+          fi
+          [ -n "$FILES" ] || { echo "no drafts changed"; exit 0; }
+          fail=0
+          for f in $FILES; do
+            ts=$(date +%s)
+            sig=$(printf 'idea.%s.%s' "$ts" "$(sha256sum "$f" | cut -d' ' -f1)" | openssl dgst -sha256 -hmac "$RENDER_SECRET" -r | cut -d' ' -f1)
+            out=$(curl -sS -w ' [%{http_code}]' -X POST "$URL" --form-string "ts=$ts" --form-string "sig=$sig" --form "draft=<$f") || true
+            echo "$f -> $out"
+            case "$out" in *"[200]"*) ;; *) fail=1 ;; esac
+          done
+          exit $fail
