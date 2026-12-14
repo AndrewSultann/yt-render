@@ -1,5 +1,26 @@
 {
   "callback": "https://automation.theplusagency.com/idea_done.php",
-  "at": "test",
-  "ideas": []
+  "at": "2026-12-14 20:50:04",
+  "ideas": [
+    {
+      "id": 1,
+      "channel": "food",
+      "kind": "short",
+      "status": "new",
+      "text": "https://www.tiktok.com/@scary.story976/video/7439453203738955050",
+      "comments": [],
+      "draft_title": null,
+      "draft_version": 0
+    },
+    {
+      "id": 2,
+      "channel": "food",
+      "kind": "short",
+      "status": "new",
+      "text": "https://www.facebook.com/IkemefunaHistoryTV/videos/napoleons-most-humiliating-defeat-was-vs-rabbits-the-hilarious-true-story-of-nap/1731258187766580/",
+      "comments": [],
+      "draft_title": null,
+      "draft_version": 0
+    }
+  ]
 }
