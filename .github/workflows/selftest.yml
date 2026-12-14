@@ -41,20 +41,16 @@ jobs:
         run: |
           command -v ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
           pip install -q -r render/requirements.txt
-      - name: Finish a fake episode
-        env:
-          JOB: '0'
-          RENDER_SECRET: unused
+      - name: Read the narration, best of 3 takes per line
         run: |
+          pip install -q num2words
           set -o pipefail
-          selftest/make.sh "$RUNNER_TEMP/fake"
-          export HYPERFRAMES_PYTHON="$(command -v python3)"
-          export SPEC_B64=$(base64 -w0 "$RUNNER_TEMP/fake/spec.json")
-          ( time render/run.sh ) 2>&1 | tee selftest.log
+          ( time python3 render/takes.py selftest/lines.json out/narr ) 2>&1 | tee selftest.log
       - name: Save results
         if: always()
         run: |
           mkdir -p results && cp -f selftest.log results/ 2>/dev/null || true
+          cp -f out/narr/narr.wav out/narr/lines.json out/narr/report.json results/ 2>/dev/null || true
           if [ -f out/final.mp4 ]; then
             cp out/final.mp4 out/words.json results/
             for t in 1 6 12 18 24 30 36; do ffmpeg -loglevel error -y -ss $t -i out/final.mp4 -frames:v 1 -vf scale=360:-1 results/frame-$t.png; done
