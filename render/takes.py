@@ -6,11 +6,16 @@ Writes outdir/narr.wav (the best takes joined, with the voice's sound applied), 
 line's start and end) and outdir/report.json (every take's score), so a misread word never reaches a video.
 """
 import difflib, json, os, re, subprocess, sys
+import numpy as np
 from num2words import num2words
 from faster_whisper import WhisperModel
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import voice  # noqa: E402
+
+def pcm(f):
+    raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", f, "-f", "f32le", "-ac", "1", "-ar", "16000", "-"], capture_output=True, check=True).stdout
+    return np.frombuffer(raw, np.float32)
 
 def words(t):
     t = re.sub(r"\{[^}]*\}|\[pause[^\]]*\]", " ", t)
@@ -32,7 +37,7 @@ def main():
         want = words(l); scored = []
         for j in range(k):
             f = f"{out}/l{i}_t{j}.wav"
-            segs, _ = wm.transcribe(f, language="en", beam_size=5)
+            segs, _ = wm.transcribe(pcm(f), language="en", beam_size=5)
             heard = " ".join(s.text for s in segs)
             score = difflib.SequenceMatcher(None, want, words(heard)).ratio()
             dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", f],
@@ -58,7 +63,7 @@ def main():
     subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", "-t", str(gap), f"{out}/gap.wav"], check=True)
     subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", f"{out}/concat.txt",
                     "-af", "loudnorm=I=-16:TP=-1.5:LRA=11", "-ar", "44100", "-ac", "2", f"{out}/narr.wav"], check=True)
-    segs, _ = wm.transcribe(f"{out}/narr.wav", language="en", word_timestamps=True, initial_prompt=" ".join(lines))
+    segs, _ = wm.transcribe(pcm(f"{out}/narr.wav"), language="en", word_timestamps=True, initial_prompt=" ".join(lines))
     ws = [{"w": w.word.strip(), "s": round(w.start, 3), "e": round(w.end, 3)} for s in segs for w in s.words]
     json.dump({"lines": timing, "heard_words": ws}, open(f"{out}/lines.json", "w"), indent=1)
     json.dump(report, open(f"{out}/report.json", "w"), indent=1)
