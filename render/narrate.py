@@ -123,6 +123,7 @@ def narrate(spec, video, out, work):
             if ln["clip"] < len(bounds):
                 ln["start"], ln["end"] = bounds[ln["clip"]]
 
+    V.prepare([ln["text"] for ln in lines], nar, work)
     wavs, durs = [], []
     for i, ln in enumerate(lines):
         txt = os.path.join(work, f"line{i}.txt")

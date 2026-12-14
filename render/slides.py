@@ -55,9 +55,11 @@ def main():
     slides = spec["slides"]
     lines = [ln for ln in spec["lines"] if not ln.get("speaker")]
     nar = spec.get("narrator") or {}
+    wide = spec.get("aspect") == "16:9"
     if len(slides) != len(lines):
         sys.exit(f"slides: {len(slides)} images but {len(lines)} lines")
 
+    V.prepare([ln["text"] for ln in lines], nar, work)
     lens = []
     for i, (url, ln) in enumerate(zip(slides, lines)):
         txt, wav = os.path.join(work, f"line{i}.txt"), os.path.join(work, f"line{i}.wav")
@@ -69,8 +71,12 @@ def main():
         img = os.path.join(work, f"img{i}")
         fetch(url, img)
         z, x, y = move(i, frames)
-        vf = (f"scale=1440:2560:force_original_aspect_ratio=increase,crop=1440:2560,setsar=1,"
-              f"zoompan=z='{z}':x='{x}':y='{y}':d={frames}:s=720x1280:fps={FPS},format=yuv420p")
+        if wide:  # long video: 16:9 at 1920x1080 (the picture is scaled up a little first, so the zoom stays sharp)
+            vf = (f"scale=2304:1296:force_original_aspect_ratio=increase,crop=2304:1296,setsar=1,"
+                  f"zoompan=z='{z}':x='{x}':y='{y}':d={frames}:s=1920x1080:fps={FPS},format=yuv420p")
+        else:
+            vf = (f"scale=1440:2560:force_original_aspect_ratio=increase,crop=1440:2560,setsar=1,"
+                  f"zoompan=z='{z}':x='{x}':y='{y}':d={frames}:s=720x1280:fps={FPS},format=yuv420p")
         run(["ffmpeg", "-loglevel", "error", "-y", "-loop", "1", "-framerate", str(FPS), "-i", img,
              "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-filter_complex", f"[0:v]{vf}[v]",
              "-map", "[v]", "-map", "1:a", "-frames:v", str(frames), "-t", f"{length:.3f}",

@@ -3,14 +3,21 @@
 The spec's narrator picks the engine and an optional sound effect:
   {"engine": "kokoro", "voice": "bm_lewis", "speed": 0.92, "fx": "cigar"}
   {"engine": "elevenlabs", "voice": "<voice id>", "model": "eleven_multilingual_v2"}
+  {"engine": "clone", "voice": "andrew", "model": "turbo", "exaggeration": 0.5, "speed": 1.0}
 
 Kokoro runs here through HyperFrames (free). ElevenLabs needs the ELEVENLABS_API_KEY repository secret.
+"clone" reads the line in a real person's voice with Chatterbox (Resemble AI, MIT licence, free), from a short
+reference recording: voices/<voice>.wav in this repository, or a https URL in "ref". It needs the extra
+packages in render/requirements-clone.txt (installed by the workflow only when a clone voice is used).
+"model": "turbo" (faster, default) or "standard". If the clone fails, the line is read by Kokoro instead,
+so a video is never lost to the voice step.
 "cigar" makes a voice lower, warmer and slightly rough: pitched down, more bass, a little saturation,
 gentle compression and a small room.
 """
+import hashlib
+import json
 import os
 import subprocess
-import json
 import urllib.error
 import urllib.request
 
@@ -65,20 +72,88 @@ def _elevenlabs(text, nar, out_mp3):
         raise SystemExit(f"voice: ElevenLabs refused the line ({e.code}): {e.read()[:300].decode(errors='replace')}")
 
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+CLONE_PY = os.environ.get("CLONE_PY") or os.path.expanduser("~/.venv-clone/bin/python")
+
+
+def clone_ref(nar, work):
+    """The reference recording for a clone voice, as a local wav path."""
+    ref = nar.get("ref") or ""
+    if ref.startswith("http"):
+        path = os.path.join(work, "clone-ref" + (os.path.splitext(ref.split("?")[0])[1] or ".wav"))
+        if not os.path.exists(path):
+            urllib.request.urlretrieve(ref, path)
+        return path
+    path = ref or os.path.join(HERE, "..", "voices", f"{nar.get('voice', 'andrew')}.wav")
+    if not os.path.exists(path):
+        raise RuntimeError(f"voice: no reference recording for clone voice '{nar.get('voice')}' ({path})")
+    return path
+
+
+def _clone_file(text, nar, work):
+    key = hashlib.sha1(json.dumps([text, nar.get("voice"), nar.get("ref"), nar.get("model"),
+                                   nar.get("exaggeration"), nar.get("cfg")]).encode()).hexdigest()[:16]
+    os.makedirs(os.path.join(work, "clone"), exist_ok=True)
+    return os.path.join(work, "clone", key + ".wav")
+
+
+def prepare(texts, nar, work):
+    """Reads every line of a clone voice in one go (the model loads once). Other engines: nothing to do."""
+    nar = nar or {}
+    if nar.get("engine") != "clone":
+        return
+    todo = [{"text": t, "out": _clone_file(t, nar, work)} for t in dict.fromkeys(texts) if t.strip()]
+    todo = [it for it in todo if not os.path.exists(it["out"])]
+    if not todo:
+        return
+    try:
+        job = {"model": nar.get("model", "turbo"), "ref": clone_ref(nar, work),
+               "exaggeration": nar.get("exaggeration", 0.5), "cfg": nar.get("cfg", 0.5), "items": todo}
+        path = os.path.join(work, "clone", "job.json")
+        json.dump(job, open(path, "w"))
+        if not os.path.exists(CLONE_PY):
+            raise RuntimeError("the clone voice packages are not installed")
+        subprocess.run([CLONE_PY, os.path.join(HERE, "clone_tts.py"), path], check=True)
+    except Exception as e:  # the lines left unread fall back to Kokoro in speak()
+        print(f"voice: clone voice failed ({e}); missing lines are read by Kokoro", flush=True)
+
+
+def _clone_speak(text, nar, raw, work):
+    src = _clone_file(text, nar, work)
+    if not os.path.exists(src):
+        prepare([text], nar, work)
+    if not os.path.exists(src):
+        raise RuntimeError("no clone reading for this line")
+    tempo = float(nar.get("speed", 1.0))
+    af = ["-af", f"atempo={tempo:.3f}"] if abs(tempo - 1.0) > 0.005 else []
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", src, *af, "-ac", "1", "-ar", "24000", raw], check=True)
+
+
+def _kokoro(text, nar, raw, base):
+    txt = base + ".raw.txt"
+    open(txt, "w").write(text)
+    subprocess.run(HF + ["tts", "--text-file", txt, "--voice", nar.get("voice", "bm_george"),
+                         "--speed", str(nar.get("speed", 1.0)), "--output", raw], check=True)
+
+
 def speak(text, nar, wav, work):
     """Writes the narrator's reading of text to wav (24 kHz mono)."""
     nar = nar or {}
     base = os.path.splitext(wav)[0]
     raw = base + ".raw.wav"
-    if nar.get("engine") == "elevenlabs":
+    if nar.get("engine") == "clone":
+        try:
+            _clone_speak(text, nar, raw, work)
+        except Exception as e:  # never lose a video to the voice: fall back to the Kokoro narrator
+            print(f"voice: clone failed ({type(e).__name__}: {e}); reading this line with Kokoro", flush=True)
+            fb = dict(nar.get("fallback") or {"voice": "bm_george"})
+            _kokoro(text, fb, raw, base)
+    elif nar.get("engine") == "elevenlabs":
         mp3 = base + ".raw.mp3"
         _elevenlabs(text, nar, mp3)
         subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", mp3, "-ac", "1", "-ar", "24000", raw], check=True)
     else:
-        txt = base + ".raw.txt"
-        open(txt, "w").write(text)
-        subprocess.run(HF + ["tts", "--text-file", txt, "--voice", nar.get("voice", "bm_george"),
-                             "--speed", str(nar.get("speed", 1.0)), "--output", raw], check=True)
+        _kokoro(text, nar, raw, base)
     chain = fx_chain(nar.get("fx", ""))
     if chain:
         subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", raw, "-af", chain, "-ac", "1", "-ar", "24000", wav],

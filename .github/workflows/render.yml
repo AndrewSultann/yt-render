@@ -14,7 +14,7 @@ concurrency:
 jobs:
   finish:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 150   # long videos with the cloned voice take longer; short ones finish in minutes
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -38,6 +38,17 @@ jobs:
           command -v ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
           pip install -q -r render/requirements.txt
           sudo apt-get install -y -qq fonts-noto-color-emoji >/dev/null || true
+      - name: Cache the clone voice model
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/clone-hf
+            ~/.venv-clone
+          key: clone-v1-${{ hashFiles('render/requirements-clone.txt') }}
+      - name: Install the clone voice (only when this job uses one)
+        env:
+          SPEC_B64: ${{ inputs.spec }}
+        run: render/clone_setup.sh
       - name: Finish the episode
         env:
           JOB: ${{ inputs.job }}
