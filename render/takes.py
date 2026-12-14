@@ -19,11 +19,12 @@ def pcm(f):
 
 def words(t):
     t = re.sub(r"\{[^}]*\}|\[pause[^\]]*\]", " ", t)
+    t = re.sub(r"\b(1[0-9])(\d\d)\b", lambda m: " " + num2words(int(m.group(1))) + " " + num2words(int(m.group(2))) + " ", t)
     t = re.sub(r"\d+", lambda m: " " + num2words(int(m.group())) + " ", t)
     return re.findall(r"[a-z']+", t.lower().replace("-", " "))
 
 def main():
-    cfg = json.load(open(sys.argv[1])); out = sys.argv[2]; os.makedirs(out, exist_ok=True)
+    cfg = json.load(open(sys.argv[1])); out = os.path.abspath(sys.argv[2]); os.makedirs(out, exist_ok=True)
     k = int(cfg.get("takes", 3)); lines = cfg["lines"]
     nar = {"engine": "clone", "voice": cfg.get("voice", "andrew"), "model": "turbo"}
     items = [{"text": voice.shown(l), "out": f"{out}/l{i}_t{j}.wav"}
