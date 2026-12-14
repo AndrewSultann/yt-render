@@ -21,7 +21,7 @@ def main():
     cfg = json.load(open(sys.argv[1])); out = sys.argv[2]; os.makedirs(out, exist_ok=True)
     k = int(cfg.get("takes", 3)); lines = cfg["lines"]
     nar = {"engine": "clone", "voice": cfg.get("voice", "andrew"), "model": "turbo"}
-    items = [{"text": voice.speak(l) if hasattr(voice, "speak") else l, "out": f"{out}/l{i}_t{j}.wav"}
+    items = [{"text": voice.shown(l), "out": f"{out}/l{i}_t{j}.wav"}
              for i, l in enumerate(lines) for j in range(k)]
     job = {"model": "turbo", "ref": voice.clone_ref(nar, out), "items": items}
     json.dump(job, open(f"{out}/job.json", "w"))
