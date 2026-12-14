@@ -1,0 +1,55 @@
+name: Voice clone test
+# Reads a short sample script in the cloned voice (Turbo and Standard), times it, and saves the audio and
+# timings to the "voicetest-results" branch. Runs when the "voicetest" branch is pushed. Nothing else runs.
+on:
+  push:
+    branches: [voicetest]
+permissions:
+  contents: write
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/clone-hf
+            ~/.venv-clone
+          key: clone-v1-${{ hashFiles('render/requirements-clone.txt') }}
+      - name: Install the clone voice
+        env:
+          CLONE_FORCE: '1'
+        run: |
+          nproc; free -g | head -2
+          ( time render/clone_setup.sh ) 2>&1 | tee install.log
+      - name: Read the sample in both models
+        run: |
+          mkdir -p results
+          for M in turbo standard; do
+            python3 - "$M" <<'PY'
+          import json, os, sys
+          m = sys.argv[1]
+          lines = json.load(open("voicetest/script.json"))["lines"]
+          os.makedirs(f"work-{m}", exist_ok=True)
+          job = {"model": m, "ref": "voices/andrew.wav", "exaggeration": 0.5, "cfg": 0.5,
+                 "items": [{"text": t, "out": f"work-{m}/line{i}.wav"} for i, t in enumerate(lines)]}
+          json.dump(job, open(f"work-{m}/job.json", "w"))
+          PY
+            ( time "$CLONE_PY" render/clone_tts.py "work-$M/job.json" ) 2>&1 | tee "results/$M.log"
+            : > "work-$M/list.txt"
+            for f in $(ls work-$M/line*.wav | sort -V); do echo "file '$PWD/$f'" >> "work-$M/list.txt"; done
+            ffmpeg -loglevel error -y -f concat -safe 0 -i "work-$M/list.txt" -ac 1 -ar 24000 -af "apad=pad_dur=0.3" "work-$M/all.wav"
+            ffmpeg -loglevel error -y -i "work-$M/all.wav" -c:a libmp3lame -b:a 128k "results/andrew-clone-$M.mp3"
+          done
+          cp install.log results/
+      - name: Save results
+        if: always()
+        run: |
+          git config user.name "voicetest" && git config user.email "voicetest@users.noreply.github.com"
+          git checkout --orphan voicetest-results && git rm -rqf --cached . && git add -f results && git commit -qm "Voice test $(date -u +%FT%TZ)"
+          git push -f origin voicetest-results

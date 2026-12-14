@@ -58,6 +58,7 @@ def main():
     if len(slides) != len(lines):
         sys.exit(f"slides: {len(slides)} images but {len(lines)} lines")
 
+    V.prepare([ln["text"] for ln in lines], nar, work)
     lens = []
     for i, (url, ln) in enumerate(zip(slides, lines)):
         txt, wav = os.path.join(work, f"line{i}.txt"), os.path.join(work, f"line{i}.wav")

@@ -32,15 +32,18 @@ if [ "$(spec slides)" != "" ] && [ "$(spec slides)" != "[]" ]; then
 else
 mapfile -t URLS < <(python3 -c "import json;d=json.load(open('$W/spec.json'));print('\n'.join(d.get('video_urls') or [d['video_url']]))")
 fi
+# wanted length of each clip, when the model made fixed 5/10 s clips (empty: keep the whole clip)
+mapfile -t CUT < <(python3 -c "import json;d=json.load(open('$W/spec.json'));print('\n'.join(str(x) for x in (d.get('clip_secs') or [])))")
 for i in "${!URLS[@]}"; do
   fetch "${URLS[$i]}" "$W/raw$i.mp4"
   # same size, frame rate and sound format for every clip (adds silence if a clip has no sound)
   VF="scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,fps=24,setsar=1"
   ENC=(-c:v libx264 -preset veryfast -crf 16 -pix_fmt yuv420p -c:a aac -ar 48000 -ac 2 -b:a 192k)
+  T=(); [ -n "${CUT[$i]:-}" ] && T=(-t "${CUT[$i]}")
   if [ -n "$(ffprobe -v error -select_streams a -show_entries stream=index -of csv=p=0 "$W/raw$i.mp4")" ]; then
-    ffmpeg -loglevel error -y -i "$W/raw$i.mp4" -map 0:v:0 -map 0:a:0 -vf "$VF" "${ENC[@]}" "$W/part$i.mp4"
+    ffmpeg -loglevel error -y -i "$W/raw$i.mp4" -map 0:v:0 -map 0:a:0 -vf "$VF" "${T[@]}" "${ENC[@]}" "$W/part$i.mp4"
   else # no sound in this clip: add silence so the clips join cleanly
-    ffmpeg -loglevel error -y -i "$W/raw$i.mp4" -f lavfi -i anullsrc=r=48000:cl=stereo -map 0:v:0 -map 1:a -shortest -vf "$VF" "${ENC[@]}" "$W/part$i.mp4"
+    ffmpeg -loglevel error -y -i "$W/raw$i.mp4" -f lavfi -i anullsrc=r=48000:cl=stereo -map 0:v:0 -map 1:a -shortest -vf "$VF" "${T[@]}" "${ENC[@]}" "$W/part$i.mp4"
   fi
 done
 # each clip's real length, in order (narration lines that belong to a clip start on it)
