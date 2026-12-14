@@ -1,21 +1,27 @@
 #!/usr/bin/env bash
-# Builds a fake 30 s episode (test pattern + soft music + one on-screen line) and a spec, to test the whole finishing step.
+# Self-test: a vertical Short cut from the long Centralia video, reusing its 16:9 pictures (cropped to 9:16).
 set -euo pipefail
 D="$1"; mkdir -p "$D"
-ffmpeg -loglevel error -y -f lavfi -i "testsrc2=s=480x864:r=24:d=15" \
-  -f lavfi -i "sine=f=220:d=15,volume=0.25" -f lavfi -i "sine=f=330:d=15,volume=0.15" \
-  -filter_complex "[1:a][2:a]amix=inputs=2[a]" -map 0:v -map "[a]" -c:v libx264 -pix_fmt yuv420p -c:a aac "$D/clip1.mp4"
-ffmpeg -loglevel error -y -f lavfi -i "smptebars=s=480x864:r=24:d=15" -c:v libx264 -pix_fmt yuv420p "$D/clip2.mp4"
-cat > "$D/spec.json" <<JSON
-{"job": 0, "video_url": "file://$D/clip1.mp4", "video_urls": ["file://$D/clip1.mp4", "file://$D/clip2.mp4"], "callback": "",
- "lines": [
-  {"text": "On the night Lord Ashford died, a storm broke over the Hall.", "speaker": null, "start": 0, "end": 5},
-  {"text": "With his last breath, he called for no one but his butler.", "speaker": null, "start": 5, "end": 10},
-  {"text": "Give it to the boy. Promise me.", "speaker": "edmund", "start": 10, "end": 15},
-  {"text": "Arthur promised. But he was not alone.", "speaker": null, "start": 15, "end": 22.5},
-  {"text": "Lady Vivienne saw everything. And she wanted that envelope.", "speaker": null, "start": 22.5, "end": 30}],
- "names": ["Lady Vivienne Ashford", "Arthur Hale", "Lord Edmund Ashford"],
- "end_card": {"series": "The Whiskers of Ashford Hall", "next": "Episode 2 · Tomorrow", "cta": "Follow so you don't miss it"},
- "whisper_model": "small.en", "caption_style": {"accent": "#E8C46A"},
- "narrator": {"engine": "kokoro", "voice": "bm_george", "speed": 0.95}, "sfx": true}
-JSON
+python3 - "$D" <<'PY'
+import json, sys
+D = sys.argv[1]
+B = "https://automation.theplusagency.com/media/food/slides/centralia-long/"
+imgs = ["28-f72455a0.png", "27-74f4f473.png", "29-e6754e9e.png", "30-669114a2.png", "31-5ff4e81f.png", "44-430ee8da.png", "45-6c78d14a.png"]
+lines = [
+ "In nineteen eighty-one, the ground in a small Pennsylvania town opened up under a twelve-year-old boy.",
+ "He was walking through his grandmother's backyard on Valentine's Day.",
+ "He dropped into a steaming hole and grabbed a tree root to hold on.",
+ "His cousin pulled him out. He survived.",
+ "The hole was a hundred and fifty feet deep, full of enough gas to kill him in minutes.",
+ "Under that town, a coal fire had been burning since nineteen sixty-two. It is still burning today.",
+ "The full story of Centralia is on our channel.",
+]
+spec = {"job": 0, "video_url": "", "video_urls": [], "callback": "",
+  "slides": [B + f for f in imgs],
+  "lines": [{"text": t, "speaker": None, "start": 0, "end": 0, "clip": i} for i, t in enumerate(lines)],
+  "names": [], "end_card": {"series": "Bite of History", "next": "Full story on the channel", "cta": "Follow for more true stories"},
+  "whisper_model": "small.en", "caption_style": {"accent": "#F5B14C"}, "sfx": False, "voice_all": False,
+  "narrator": {"engine": "clone", "voice": "andrew", "model": "turbo", "fallback": {"engine": "kokoro", "voice": "bm_george", "speed": 1.0}},
+  "overlay": {"poses": ["a-1", "a-2", "a-3", "a-4"], "final": "a-final", "every": 3, "width": 200, "margin": 36, "margin_top": 150, "corner": "top-right"}}
+json.dump(spec, open(f"{D}/spec.json", "w"))
+PY

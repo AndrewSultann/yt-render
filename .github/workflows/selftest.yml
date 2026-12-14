@@ -9,7 +9,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -27,6 +27,16 @@ jobs:
             ~/.cache/hyperframes
             ~/.hyperframes
           key: models-v1
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/clone-hf
+            ~/.venv-clone
+          key: clone-v1-${{ hashFiles('render/requirements-clone.txt') }}
+      - name: Install the clone voice
+        env:
+          CLONE_FORCE: '1'
+        run: render/clone_setup.sh
       - name: Install tools
         run: |
           command -v ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
@@ -47,7 +57,7 @@ jobs:
           mkdir -p results && cp -f selftest.log results/ 2>/dev/null || true
           if [ -f out/final.mp4 ]; then
             cp out/final.mp4 out/words.json results/
-            for t in 2 7 12 18 25 31; do ffmpeg -loglevel error -y -ss $t -i out/final.mp4 -frames:v 1 -vf scale=360:-1 results/frame-$t.png; done
+            for t in 1 6 12 18 24 30 36; do ffmpeg -loglevel error -y -ss $t -i out/final.mp4 -frames:v 1 -vf scale=360:-1 results/frame-$t.png; done
             ffprobe -v error -show_entries format=duration:stream=codec_name,width,height -of compact out/final.mp4 > results/probe.txt
           fi
           git config user.name "selftest" && git config user.email "selftest@users.noreply.github.com"
