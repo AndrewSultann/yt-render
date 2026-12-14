@@ -8,6 +8,10 @@ usage: python transcribe.py audio.wav spec.json words.json
 """
 import difflib
 import json
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from voice import shown  # noqa: E402
 import re
 import sys
 
@@ -78,7 +82,7 @@ def main():
     lines = spec.get("lines", [])
     script_words, line_of = [], []
     for li, line in enumerate(lines):
-        for w in line["text"].split():
+        for w in shown(line["text"]).split():
             script_words.append(w)
             line_of.append(li)
 

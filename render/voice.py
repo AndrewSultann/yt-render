@@ -17,6 +17,7 @@ gentle compression and a small room.
 import hashlib
 import json
 import os
+import re
 import subprocess
 import urllib.error
 import urllib.request
@@ -27,7 +28,14 @@ FX = {
     "cigar": "lowshelf=f=140:g=4,equalizer=f=3200:t=q:w=1.2:g=-2.5,volume=9dB,asoftclip=type=tanh,volume=-9dB,"
              "acompressor=threshold=-22dB:ratio=3:attack=8:release=160:makeup=2,aecho=0.85:0.5:32:0.10",
 }
-PITCH = {"cigar": 0.92}
+# Polish for a cloned voice: cleaner, fuller, more "studio" (no pitch change), and a deeper documentary take.
+FX["studio"] = ("highpass=f=70,afftdn=nf=-28,equalizer=f=250:t=q:w=1.2:g=-3,lowshelf=f=110:g=3,"
+                "equalizer=f=3800:t=q:w=1.5:g=3.5,deesser=i=0.35,"
+                "acompressor=threshold=-21dB:ratio=3.5:attack=6:release=110:makeup=3.5,alimiter=limit=0.95")
+FX["deep"] = ("highpass=f=60,afftdn=nf=-35,equalizer=f=320:t=q:w=1.4:g=-2,lowshelf=f=140:g=3.5,"
+              "equalizer=f=4500:t=q:w=1.2:g=4.5,highshelf=f=8000:g=2,deesser=i=0.2,"
+              "acompressor=threshold=-22dB:ratio=3:attack=4:release=120:makeup=3,alimiter=limit=0.95")
+PITCH = {"cigar": 0.92, "studio": 1.0, "deep": 0.97}
 
 _rubberband = None
 
@@ -50,6 +58,8 @@ def _pitch(ratio):
 def fx_chain(name):
     if name not in FX:
         return None
+    if abs(PITCH.get(name, 1.0) - 1.0) < 0.001:
+        return FX[name]
     return _pitch(PITCH[name]) + "," + FX[name]
 
 
@@ -102,7 +112,8 @@ def prepare(texts, nar, work):
     nar = nar or {}
     if nar.get("engine") != "clone":
         return
-    todo = [{"text": t, "out": _clone_file(t, nar, work)} for t in dict.fromkeys(texts) if t.strip()]
+    said = [c for t in texts for c, _ in parts(t, nar)]
+    todo = [{"text": t, "out": _clone_file(t, nar, work)} for t in dict.fromkeys(said) if t.strip()]
     todo = [it for it in todo if not os.path.exists(it["out"])]
     if not todo:
         return
@@ -136,8 +147,74 @@ def _kokoro(text, nar, raw, base):
                          "--speed", str(nar.get("speed", 1.0)), "--output", raw], check=True)
 
 
+# ---- Script marks for the narrator (captions never show them) ----
+#   Centralia{sen-TRAY-lee-uh}   the narrator says the part in braces; captions show "Centralia"
+#   [pause] / [pause 1.2]       a silence of 0.6 s (or the given seconds) at that point
+# A file render/pronounce.json ({"word": "how to say it"}) and the narrator's own "say" map apply everywhere.
+_MARK = re.compile(r"(\S+?)\{([^}]+)\}")
+_PAUSE = re.compile(r"\[pause(?:\s+([\d.]+))?\]", re.I)
+_DICT = None
+
+
+def shown(text):
+    """The text as captions show it: no marks."""
+    text = _PAUSE.sub(" ", _MARK.sub(r"\1", text))
+    return re.sub(r"\s{2,}", " ", text).strip()
+
+
+def _dictionary(nar):
+    global _DICT
+    if _DICT is None:
+        f = os.path.join(HERE, "pronounce.json")
+        _DICT = json.load(open(f)) if os.path.exists(f) else {}
+    return {**_DICT, **(nar.get("say") or {})}
+
+
+def parts(text, nar=None):
+    """[(words to say, pause in seconds after them)] for a line, with every pronunciation applied."""
+    said = _MARK.sub(r"\2", text)
+    for word, sound in _dictionary(nar or {}).items():
+        said = re.sub(r"\b" + re.escape(word) + r"\b", sound, said, flags=re.I)
+    out, pos = [], 0
+    for m in _PAUSE.finditer(said):
+        chunk = said[pos:m.start()].strip()
+        gap = float(m.group(1) or 0.6)
+        if chunk:
+            out.append([chunk, gap])
+        elif out:
+            out[-1][1] += gap
+        pos = m.end()
+    tail = said[pos:].strip()
+    if tail:
+        out.append([tail, 0.0])
+    return [tuple(x) for x in out] or [(shown(text), 0.0)]
+
+
 def speak(text, nar, wav, work):
-    """Writes the narrator's reading of text to wav (24 kHz mono)."""
+    """Writes the narrator's reading of text to wav (24 kHz mono), with its pronunciations and pauses."""
+    nar = nar or {}
+    ps = parts(text, nar)
+    if len(ps) > 1 or ps[0][0] != text:
+        base = os.path.splitext(wav)[0]
+        pieces = []
+        for k, (chunk, gap) in enumerate(ps):
+            pw = f"{base}.p{k}.wav"
+            _speak_one(chunk, nar, pw, work)
+            pieces.append(pw)
+            if gap > 0:
+                sw = f"{base}.s{k}.wav"
+                subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "anullsrc=r=24000:cl=mono",
+                                "-t", f"{gap:.2f}", sw], check=True)
+                pieces.append(sw)
+        lst = base + ".parts.txt"
+        open(lst, "w").write("".join(f"file '{os.path.abspath(x)}'\n" for x in pieces))
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", lst,
+                        "-ac", "1", "-ar", "24000", wav], check=True)
+        return
+    _speak_one(text, nar, wav, work)
+
+
+def _speak_one(text, nar, wav, work):
     nar = nar or {}
     base = os.path.splitext(wav)[0]
     raw = base + ".raw.wav"
