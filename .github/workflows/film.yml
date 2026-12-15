@@ -1,0 +1,60 @@
+name: Render film
+on:
+  push:
+    branches: [film]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      chunks: ${{ steps.p.outputs.chunks }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: p
+        run: |
+          python3 -c "
+          import json,math
+          f=int(open('film.frames').read()); n=int(open('film.jobs').read()); s=math.ceil(f/n)
+          print('chunks='+json.dumps([{'i':i,'a':i*s,'b':min(f-1,(i+1)*s-1)} for i in range(n) if i*s<f]))" >> $GITHUB_OUTPUT
+  render:
+    needs: plan
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        c: ${{ fromJson(needs.plan.outputs.chunks) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: npm }
+      - run: npm ci
+      - name: Render frames ${{ matrix.c.a }} to ${{ matrix.c.b }}
+        env: { RGL: swiftshader }
+        run: |
+          node scripts/render.mjs --id $(cat film.id) --name part --quality $(cat film.quality) --scale 1 --from ${{ matrix.c.a }} --to ${{ matrix.c.b }} --concurrency 4
+          mkdir -p parts && mv out/*/part.mp4 parts/p$(printf %03d ${{ matrix.c.i }}).mp4
+      - uses: actions/upload-artifact@v4
+        with: { name: 'p${{ matrix.c.i }}', path: parts/ }
+  join:
+    needs: render
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: parts, merge-multiple: true }
+      - name: Join the parts and add the voice
+        run: |
+          sudo apt-get -qq update && sudo apt-get -qq install -y ffmpeg >/dev/null
+          ls parts | sort | sed "s/^/file 'parts\//; s/$/'/" > list.txt
+          ffmpeg -v error -f concat -safe 0 -i list.txt -c copy pic.mp4
+          ffmpeg -v error -i pic.mp4 -i public/$(cat film.voice) -map 0:v -map 1:a -c:v copy -af "loudnorm=I=-14:TP=-1.5:LRA=11" -c:a aac -b:a 192k -shortest film.mp4
+          mkdir -p result && mv film.mp4 result/
+      - name: Save to the film-results branch
+        run: |
+          cd result
+          git init -q -b film-results
+          git config user.name "film-bot"; git config user.email "film-bot@users.noreply.github.com"
+          git add film.mp4 && git commit -qm "Film render ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" film-results
