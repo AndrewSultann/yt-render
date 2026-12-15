@@ -17,11 +17,14 @@ def pcm(f):
     raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", f, "-f", "f32le", "-ac", "1", "-ar", "16000", "-"], capture_output=True, check=True).stdout
     return np.frombuffer(raw, np.float32)
 
+_SAME = {"neighbours": "neighbors", "licence": "license", "colour": "color", "favourite": "favorite", "pound": "pounds"}
+
 def words(t):
     t = re.sub(r"\{[^}]*\}|\[pause[^\]]*\]", " ", t)
+    t = t.replace("£", " pound ")
     t = re.sub(r"\b(1[0-9])(\d\d)\b", lambda m: " " + num2words(int(m.group(1))) + " " + num2words(int(m.group(2))) + " ", t)
     t = re.sub(r"\d+", lambda m: " " + num2words(int(m.group())) + " ", t)
-    return re.findall(r"[a-z']+", t.lower().replace("-", " "))
+    return [_SAME.get(w, w) for w in re.findall(r"[a-z']+", t.lower().replace("-", " "))]
 
 def said(line):
     """What the voice reads: respellings applied, mid-line pauses as a spoken pause; a trailing [pause x] is kept apart."""
