@@ -80,7 +80,7 @@ export const Captions: React.FC<{ words: Word[]; style?: Partial<CaptionStyle> }
           fontWeight: c.weight,
           fontSize: c.size,
           letterSpacing: c.font === 'CapSans' ? '-0.015em' : '0.005em',
-          color: c.color,
+          color: /\b1[0-9]{3}\b/.test(shown) ? '#F5C542' : c.color, // a year is gold
           WebkitTextStroke: c.stroke ? `${c.stroke}px ${c.strokeColor}` : undefined,
           paintOrder: 'stroke fill',
           textShadow: c.shadow,

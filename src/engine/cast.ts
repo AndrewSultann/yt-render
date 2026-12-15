@@ -61,6 +61,15 @@ export interface Pose {
   /** lip sync: a mouth shape drawn over the face's own (1 closed smile, 2 small open, 3 teeth grin, 4 "O"),
    *  so the eyes and brows keep the face's expression while the mouth talks, like the reference's speakers */
   talk?: number;
+  /** the rounded cast: a named motion (rmoves.ts), eased in from moveFrom as moveK runs 0 to 1, and props in the hands */
+  move?: string;
+  moveFrom?: string;
+  moveK?: number;
+  prop?: 'hammer' | 'lantern' | 'jug' | 'coin' | 'key' | 'cup' | 'none';
+  propL?: 'hammer' | 'lantern' | 'jug' | 'coin' | 'key' | 'cup' | 'none';
+  /** the rounded cast: the way the body faces (world yaw, radians; unset = towards the camera) and a clock for the move */
+  heading?: number;
+  moveT?: number;
   /** cold breath: puffs drift from the mouth; the value is a clock in seconds (round 48) */
   breath?: number;
 }
@@ -85,11 +94,11 @@ export class Actor {
   readonly blob: THREE.Mesh;
   readonly colorMat: THREE.ShaderMaterial;
   readonly normalMat: THREE.ShaderMaterial;
-  private ctx: CanvasRenderingContext2D;
-  private tex: THREE.CanvasTexture;
+  protected ctx: CanvasRenderingContext2D;
+  protected tex: THREE.CanvasTexture;
   private cloth: CanvasPattern;
   readonly height: number;
-  private last = '';
+  protected last = '';
 
   constructor(readonly spec: CastSpec) {
     const cv = document.createElement('canvas');

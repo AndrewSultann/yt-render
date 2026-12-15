@@ -45,7 +45,7 @@ export const NIGHT: Look = {
   hemiSky: '#4a4aa8', hemiGround: '#2a2034', hemi: 0.65, envKind: 'night', env: 0.8,
   key: 1.4, keyColor: '#a2a8ff', keyDir: MOON_DIR,
   fog: '#2c2c6a', fogDensity: 0.03, clear: '#2c2c6a', tint: [0.86, 0.84, 1.0],
-  ink: 0.9, bloom: 0.4, bloomThreshold: 0.95,
+  ink: 0.45, bloom: 0.4, bloomThreshold: 0.95,
   // mill's EXT has exposure 1.15, set for its dark stone and snow: this pale plaster front read as a dull afternoon at
   // that. 0.8 here (x1.52 in TRIM). A light-coloured set wants less exposure at night, a dark one more
   grade: { exposure: 0.8, lift: 0.1, gain: 0.9, sat: 1.3, contrast: 1.0, liftTint: [0.85, 0.85, 1.15] },
@@ -63,7 +63,7 @@ export const ROOM: Look = {
   hemiSky: '#6a4a3a', hemiGround: '#1e1418', hemi: 0.3, envKind: 'warm', env: 0.35,
   key: 1.0, keyColor: '#a9b8ff', keyDir: MOON_DIR,
   fog: '#3a2228', fogDensity: 0.015, clear: '#3a2228', tint: [1.04, 0.95, 0.86],
-  ink: 0.9, bloom: 0.35, bloomThreshold: 1.1,
+  ink: 0.45, bloom: 0.35, bloomThreshold: 1.1,
   grade: { exposure: 0.95, lift: 0.115, gain: 0.9, sat: 1.06, contrast: 0.97, warm: -0.015, liftTint: [1.02, 0.84, 1.04] },
   shadow: [-4, 0.5, 4],
   sky: NIGHT.sky,

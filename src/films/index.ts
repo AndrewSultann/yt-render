@@ -3,6 +3,6 @@
 import { FilmDef } from '../types';
 import { mill } from './mill';
 import { starterDay, starterNight } from './starter';
-import { gincat } from './gincat';
+import { gincat, gincatEngrave, gincatShadow, gincatToy, gincatCarica, gincatClay, gincatRounded } from './gincat';
 
-export const FILMS: FilmDef[] = [mill, starterDay, starterNight, gincat];
+export const FILMS: FilmDef[] = [mill, starterDay, starterNight, gincat, gincatEngrave, gincatToy, gincatShadow, gincatCarica, gincatClay, gincatRounded];

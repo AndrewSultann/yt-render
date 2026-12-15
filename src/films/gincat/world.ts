@@ -31,6 +31,9 @@ export const FUNNEL = V(-HALF - 0.4, 1.3, 1.13);
 export const CUSTOMER = V(-HALF + 0.95, 0, 1.45);
 /** The alley's open end, towards the city (+z far), and the corner informers peer round (far, -z). */
 export const CORNER = V(HALF - 0.3, 0, -14);
+/** The notice board (out from the right-hand wall, facing the alley) and the lock-up door on the far right. */
+export const BOARD = V(HALF - 0.32, 0, 2.6);
+export const GAOL = V(HALF - 0.05, 0, -9.5);
 export const MOON_DIR = V(-0.35, 0.6, -0.72).normalize();
 export const MOON_SKY = V(0.18, 0.28, -0.94).normalize();
 
@@ -189,13 +192,6 @@ function catTex() {
     c.beginPath();
     c.ellipse(256, 470, 80, 120, 0, 0, Math.PI * 2);
     c.fill();
-    c.fillStyle = '#e89a48';
-    c.strokeStyle = INK;
-    c.lineWidth = 10;
-    c.beginPath();
-    c.ellipse(200, 600, 46, 26, 0, 0, Math.PI * 2);
-    c.fill();
-    c.stroke();
     // wood grain over everything: it's a painted board
     c.globalCompositeOperation = 'multiply';
     c.strokeStyle = 'rgba(120,80,50,0.25)';
@@ -323,11 +319,11 @@ export function buildWorld(scene: THREE.Scene): World {
   planeUVs(groundG, HALF * 2 + 0.2, 80);
   groundG.rotateX(-Math.PI / 2);
   mesh(groundG, paint('cobbles', { seed: 11, grime: 0, bump: 1.4, tint: '#a8a0b0' }), root, 0, 0, -20, false);
-  const gutterG = new THREE.PlaneGeometry(0.45, 80);
-  planeUVs(gutterG, 0.45, 80);
+  const gutterG = new THREE.PlaneGeometry(0.16, 80);
+  planeUVs(gutterG, 0.16, 80);
   gutterG.rotateX(-Math.PI / 2);
   const gutter = mesh(gutterG, paint('slabs', { base: '#6a6470', seed: 13, grime: 0 }), root, 0.2, 0.008, -20, false);
-  gutter.material = new THREE.MeshStandardMaterial({ color: '#4a4652', roughness: 0.15, metalness: 0.2 }); // wet: it shines under the lamps
+  gutter.material = new THREE.MeshStandardMaterial({ color: '#1e1c24', roughness: 0.3, metalness: 0.1 }); // a thin wet channel
 
   // ---------------- the houses: a row each side, each a ground floor of brick and two jettied upper floors
   const windows: THREE.MeshStandardMaterial[] = [];
@@ -498,9 +494,35 @@ export function buildWorld(scene: THREE.Scene): World {
     }
   }
   // the proclamation on the right-hand wall, opposite his window (everyone walking to the cat passes it)
-  const proc = mesh(new THREE.PlaneGeometry(0.62, 0.88), new THREE.MeshStandardMaterial({ map: proclamationTex(), roughness: 0.9 }), root, HALF - 0.03, 1.75, -0.6, false);
-  proc.rotation.y = -Math.PI / 2;
-  proc.rotation.z = 0.03;
+  // the proclamation, on its own wooden notice board out from the wall: nothing behind it but brick
+  const board = new THREE.Group();
+  board.position.copy(BOARD);
+  board.rotation.y = -Math.PI / 2;
+  root.add(board);
+  box(1.0, 1.25, 0.06, wood, board, 0, 1.85, -0.04);
+  for (const sx of [-0.45, 0.45]) box(0.09, 2.5, 0.09, wood, board, sx, 1.25, -0.08);
+  box(1.12, 0.08, 0.14, wood, board, 0, 2.5, -0.02);
+  const proc = mesh(new THREE.PlaneGeometry(0.78, 1.1), new THREE.MeshStandardMaterial({ map: proclamationTex(), roughness: 0.9 }), board, 0, 1.85, 0.0, false);
+  proc.rotation.z = 0.02;
+  for (const [x, y] of [[-0.35, 2.36], [0.35, 2.36], [-0.35, 1.34], [0.35, 1.34]]) mesh(new THREE.SphereGeometry(0.018, 8, 6), iron, board, x, y, 0.01);
+  // the lock-up at the alley's far end: a stone arch with an iron-barred door
+  const gaol = new THREE.Group();
+  gaol.position.copy(GAOL);
+  gaol.rotation.y = -Math.PI / 2;
+  root.add(gaol);
+  box(2.2, 3.4, 0.4, stone, gaol, 0, 1.7, -0.25);
+  box(1.3, 2.3, 0.1, new THREE.MeshStandardMaterial({ color: '#0c0a0e' }), gaol, 0, 1.15, -0.02);
+  for (let i = -5; i <= 5; i++) mesh(new THREE.CylinderGeometry(0.025, 0.025, 2.3, 8), iron, gaol, i * 0.12, 1.15, 0.05);
+  for (const y of [0.4, 1.4, 2.2]) box(1.36, 0.06, 0.06, iron, gaol, 0, y, 0.05);
+  box(1.6, 0.3, 0.12, stone, gaol, 0, 2.45, 0.02);
+  // the far end of the alley: a cross street's houses close the view, low enough for the dome to show over them
+  box(HALF * 2 + 6, 7.5, 1.2, brick2, root, 0, 3.75, -30);
+  for (let x = -2.4; x <= 2.4; x += 1.2) {
+    const tex = windowTex(900 + Math.round(x * 10));
+    const glass = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: '#ffffff', emissiveIntensity: x > 0 ? 1 : 0, roughness: 0.2, color: '#2a2422' });
+    windows.push(glass);
+    mesh(new THREE.PlaneGeometry(0.7, 0.9), glass, root, x, 4.2, -29.38, false);
+  }
   const sign = mesh(new THREE.PlaneGeometry(1.4, 0.35), new THREE.MeshStandardMaterial({ map: streetSignTex(), roughness: 0.8 }), root, HALF - 0.03, 2.75, 6.5, false);
   sign.rotation.y = -Math.PI / 2;
 

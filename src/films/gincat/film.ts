@@ -6,12 +6,14 @@
 // Keep: the Shot fields, the camera helpers, join(), frame()'s motion blur and dissolves, the ink pass and the grade.
 import * as THREE from 'three';
 import { Core, DEFAULT_GRADE, Grade } from '../../engine/core';
-import { Actor, Pose } from '../../engine/cast';
+import { Actor, CastSpec, Pose } from '../../engine/cast';
+import { ActorLike, RoundedActor, CaricatureActor, EngraveActor, ShadowActor, ToyActor } from '../../engine/styles';
+export type Style = 'bean' | 'engrave' | 'toy' | 'shadow' | 'carica' | 'clay' | 'rounded';
 import { Sky } from '../../engine/sky';
 import { easeInOutCubic, easeInOutSine, easeOutCubic, lerp, noise1, remap, smoothstep } from '../../engine/util';
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 import { Word } from '../../types';
-import { buildWorld, CAT, CUSTOMER, INSIDE, MOUTH, MOON_SKY, SPOUT, World } from './world';
+import { BOARD, buildWorld, MOON_SKY, SPOUT, World } from './world';
 import { EnvKind, Look, NIGHT, ROOM, skyLight, TRIM } from './looks';
 import words from './words.json';
 import script from './script.json';
@@ -161,8 +163,7 @@ function we(i: number, k = -1) {
 }
 /** the line's first word */
 const L = (i: number) => (i === 0 ? 0 : ws(i));
-const END = WORDS[WORDS.length - 1].e + 0.6;
-export const DURATION = END;
+
 
 /** Lip sync for whoever is speaking the words between a and b. */
 function mouth(t: number, a = 0, b = 1e9) {
@@ -176,303 +177,190 @@ function mouth(t: number, a = 0, b = 1e9) {
   return 1;
 }
 
-// the places people stand
-const HERO_CAT = V(-1.85, 0, 0.4); // beside the cat, hammer in hand
-const DOOR_R = V(1.75, 0, 1.2); // the neighbours' doorway across the alley
-const BARREL = V(1.5, 0, 3.3); // the gin seller's barrel
-const HEAD = (p: THREE.Vector3, h = 1.3) => p.clone().add(V(0, h, 0));
+// the places people stand (see world.ts for the set)
+const DOOR_R = V(1.75, 0, 0.55); // the neighbours' doorway across the alley
+const N2 = V(1.55, 0, 1.25);
+const SELLER = V(-1.35, 0, -5.0);
+const HERO_HAM = V(-1.72, 0, 0.62); // beyond the cat (between it and the window), facing it: we see his face over the sign
+const HERO_OUT = V(-0.45, 0, 2.8);
+const HEAD = (p: THREE.Vector3, h = 1.42) => p.clone().add(V(0, h, 0));
+const yawTo = (a: THREE.Vector3, b: THREE.Vector3) => Math.atan2(b.x - a.x, b.z - a.z);
+/** The test cut ends after line 6 ("…under its paw."), held a beat. */
+export const TEST_LINES = 7;
+const END_TEST = we(TEST_LINES - 1) + 0.9;
+export const DURATION = END_TEST;
+
+/** The hammer's clock: every strike lands on a hit word (the swing is down at phase 0.5 of a 1.35 Hz cycle). */
+function hammerT(t: number, hits: number[]) {
+  let frac: number;
+  if (t < hits[0]) frac = 0.5 - Math.min(0.45, (hits[0] - t) / 0.75);
+  else {
+    let i = 0;
+    while (i + 1 < hits.length && t >= hits[i + 1]) i++;
+    const gap = i + 1 < hits.length ? hits[i + 1] - hits[i] : 0.75;
+    frac = 0.5 + Math.min(i + 1 < hits.length ? 1 : 0.35, (t - hits[i]) / gap);
+  }
+  return frac / 1.35;
+}
 
 function shots(): Shot[] {
+  const hits = [ws(0, 1), ws(0, 4), ws(0, 7)];
   const S: Shot[] = [
     // ---- 0: "He nailed a wooden cat to his window, | and told all of London to talk to it."
     {
-      id: 'hook: the hammer nails the cat up',
-      a: 0, b: ws(0, 8), look: NIGHT, aperture: 3.5, hand: 1.2, shutterMax: 0.3,
-      cam: (t) => shake({ pos: move(t, 0, ws(0, 8), V(-0.55, 1.5, 2.9), V(-0.8, 1.46, 2.55), easeOutCubic), tgt: CAT.clone().add(V(0.05, 0.05, -0.35)), fov: 44 }, t, ws(0, 1), 0.035, 7),
+      id: 'hook: three strikes nail the cat up (frame 0 is the thumbnail)',
+      a: 0, b: ws(0, 8), look: NIGHT, aperture: 3.2, hand: 1.1, shutterMax: 0.3,
+      cam: (t) => shake({ pos: move(t, 0, ws(0, 8), V(-0.45, 1.05, 3.4), V(-0.7, 1.1, 3.0), easeOutCubic), tgt: V(-1.95, 1.4, 1.05), fov: 44 }, t, hits.find((h) => t >= h && t < h + 0.6) ?? 99, 0.03, 8),
       act: (t, f) => {
-        const hits = [ws(0, 1), ws(0, 4), ws(0, 7)];
-        let ph = 1;
-        for (const h of hits) if (t > h - 0.35) ph = remap(t, h - 0.35, h);
-        f.put('hero', HERO_CAT, { face: 'determined', arms: 'hammer', phase: ph, turn: -0.6, look: -0.6 });
+        f.put('hero', HERO_HAM, { face: 'determined', move: 'hammer', moveT: hammerT(t, hits), prop: 'hammer', heading: yawTo(HERO_HAM, V(-2.25, 0, 1.25)) + 0.35 });
         const last = hits.filter((h) => t >= h).pop();
-        f.world.cat.rotation.x = last !== undefined ? 0.06 * Math.exp(-(t - last) * 9) * Math.sin((t - last) * 40) : 0;
+        f.world.cat.rotation.x = last !== undefined ? 0.05 * Math.exp(-(t - last) * 9) * Math.sin((t - last) * 40) : 0;
       },
     },
     {
-      id: 'wide: he shows the alley his cat',
-      a: ws(0, 8), b: L(1), look: NIGHT, hand: 0.6,
+      id: 'crane back: he presents the cat to the alley',
+      a: ws(0, 8), b: L(1), look: NIGHT, hand: 0.5, aperture: 1.2,
       cam: (t) => {
-        const k = easeOutCubic(remap(t, ws(0, 8), L(1) + 0.3));
-        return { pos: V(0.9, 1.6, 5.2).lerp(V(1.5, 2.9, 8.6), k), tgt: V(-1.3, 1.4, 1.2).lerp(V(-1.0, 1.9, 0.6), k), fov: lerp(46, 52, k) };
+        const k = easeInOutSine(remap(t, ws(0, 8), L(1) + 0.3));
+        return { pos: V(0.9, 1.6, 5.6).lerp(V(1.3, 3.0, 8.8), k), tgt: V(-1.2, 1.4, 1.4).lerp(V(-0.9, 1.6, 0.9), k), fov: lerp(46, 50, k) };
       },
       act: (t, f) => {
         const k = easeInOutSine(remap(t, ws(0, 8), ws(0, 11)));
-        f.put('hero', HERO_CAT.clone().lerp(V(-0.6, 0, 2.6), k), { face: 'smug', arms: 'up', armsFrom: 'hammer', armsK: smoothstep(ws(0, 9), ws(0, 11), t), walk: k > 0 && k < 1 ? t * 1.8 : undefined, turn: 0.3 });
-        f.put('n1', DOOR_R, { face: 'neutral', arms: 'cross', turn: -0.5 });
-        f.put('n2', DOOR_R.clone().add(V(-0.1, 0, 0.75)), { face: 'smirk', arms: 'hips', turn: -0.5 });
+        const walking = k > 0 && k < 1;
+        f.put('hero', HERO_HAM.clone().lerp(HERO_OUT, k), { face: 'smug', move: walking ? 'walk' : 'gesture', moveFrom: 'walk', moveK: smoothstep(ws(0, 11), ws(0, 11) + 0.4, t), prop: 'hammer', heading: walking ? yawTo(HERO_HAM, HERO_OUT) : 0.5 });
+        f.put('n1', DOOR_R, { face: 'neutral', move: 'smirk', heading: -1.2 });
+        f.put('n2', N2, { face: 'neutral', move: 'idle', heading: -1.5 });
       },
     },
-    // ---- 1: "His neighbours laughed. | Who buys anything from a cat?"
+    // ---- 1: "The neighbours laughed at him. | Who buys anything from a cat?"
     {
-      id: 'neighbours laugh',
-      a: L(1), b: ws(1, 3), look: NIGHT, aperture: 2.5, hand: 1.3,
-      cam: (t) => ({ pos: drift(V(-1.1, 1.25, 3.4), t), tgt: move(t, L(1), ws(1, 3), V(1.5, 1.35, 1.4), V(1.6, 1.3, 1.6)), fov: 40 }),
+      id: 'over his shoulder: the neighbours laugh',
+      a: L(1), b: ws(1, 5), look: NIGHT, aperture: 3, hand: 1.2,
+      cam: (t) => ({ pos: drift(V(-0.75, 1.55, 3.95), t), tgt: move(t, L(1), ws(1, 5), V(1.5, 1.25, 1.0), V(1.55, 1.3, 1.05)), fov: 40 }),
       act: (t, f) => {
-        f.put('n1', DOOR_R, { face: 'laugh', arms: 'belly', turn: -0.4, shake: 3 * Math.sin(t * 30) });
-        f.put('n2', DOOR_R.clone().add(V(-0.1, 0, 0.75)), { face: 'laugh', arms: 'point', armsFrom: 'hips', armsK: smoothstep(L(1), L(1) + 0.3, t), turn: -0.6, shake: 2 * Math.sin(t * 27) });
-        f.put('hero', V(-0.6, 0, 2.6), { face: 'smug', arms: 'hips', turn: 0.5 }, true);
+        f.put('hero', HERO_OUT, { face: 'smug', move: 'idle', prop: 'hammer', heading: yawTo(HERO_OUT, DOOR_R) });
+        f.put('n2', N2, { face: 'laugh', move: 'laugh', moveFrom: 'idle', moveK: smoothstep(L(1), L(1) + 0.3, t), heading: yawTo(N2, HERO_OUT) });
+        f.put('n1', DOOR_R, { face: 'laugh', move: 'laugh', moveFrom: 'smirk', moveK: smoothstep(L(1) + 0.4, L(1) + 0.8, t), heading: yawTo(DOOR_R, HERO_OUT) });
       },
     },
     {
-      id: 'close: "who buys from a cat?"',
-      a: ws(1, 3), b: L(2), look: NIGHT, aperture: 4, shutterMax: 0.25,
-      cam: (t) => ({ pos: move(t, ws(1, 3), L(2), HEAD(DOOR_R, 1.32).add(V(-1.25, 0.05, 1.45)), HEAD(DOOR_R, 1.32).add(V(-1.0, 0.0, 1.2))), tgt: HEAD(DOOR_R.clone().add(V(-0.1, 0, 0.75)), 1.2), fov: 38 }),
+      id: 'close: "Who buys anything from a cat?"',
+      a: ws(1, 5), b: L(2), look: NIGHT, aperture: 4, shutterMax: 0.25, hand: 0.9,
+      cam: (t) => ({ pos: move(t, ws(1, 5), L(2), HEAD(N2).add(V(-1.3, 0.02, 0.95)), HEAD(N2).add(V(-1.1, 0.0, 0.8))), tgt: HEAD(N2, 1.3), fov: 40 }),
       act: (t, f) => {
-        f.put('n2', DOOR_R.clone().add(V(-0.1, 0, 0.75)), { face: 'laugh', arms: 'point', turn: -0.7, tilt: 0.1 * Math.sin(t * 9), talk: mouth(t, ws(1, 3), we(1)) });
-        f.put('n1', DOOR_R, { face: 'laugh', arms: 'belly', turn: -0.3 });
+        f.put('n2', N2, { face: 'smug', move: 'point', moveFrom: 'laugh', moveK: smoothstep(ws(1, 5) - 0.1, ws(1, 5) + 0.3, t), talk: mouth(t, ws(1, 5), we(1)), heading: yawTo(N2, HERO_OUT) - 0.25 });
+        f.put('n1', DOOR_R, { face: 'smirk', move: 'smirk', moveFrom: 'laugh', moveK: smoothstep(ws(1, 5), ws(1, 5) + 0.5, t), heading: yawTo(DOOR_R, HERO_OUT) });
       },
     },
-    // ---- 2: "You see, it was seventeen thirty-six, | and London had just made cheap gin illegal."
+    // ---- 2: "You see, in 1736, | London banned selling gin without a £50 licence."
     {
-      id: 'the pivot: London, 1736',
-      a: L(2), b: ws(2, 6), look: NIGHT, dissolve: true, hand: 0.5,
+      id: 'the turn: rise over the roofs of London',
+      a: L(2), b: ws(2, 4), look: NIGHT, dissolve: true, hand: 0.4,
       cam: (t) => {
-        const k = easeInOutSine(remap(t, L(2) - 0.2, ws(2, 6) + 0.4));
-        return { pos: V(0.3, 1.0, 6.0).lerp(V(0.2, 3.4, 3.0), k), tgt: V(0.1, 3.2, -20).lerp(V(0.4, 6.5, -40), k), fov: 52 };
+        const k = easeInOutSine(remap(t, L(2) - 0.15, ws(2, 4) + 0.3));
+        return { pos: V(0.2, 1.3, 4.5).lerp(V(0.1, 6.2, 3.2), k), tgt: V(0.1, 2.2, -10).lerp(V(0.6, 9.0, -60), k), fov: 52 };
       },
       act: (t, f) => {
-        f.put('cust', V(-0.4, 0, -6.5), { face: 'sleepy', arms: 'down', walk: t * 1.2, turn: 0.2 });
-        f.put('n1', V(1.4, 0, -10), { face: 'neutral', arms: 'cross' });
-      },
-    },
-    {
-      id: 'push in: NO GIN',
-      a: ws(2, 6), b: L(3), look: NIGHT, aperture: 3, hand: 0.8,
-      cam: (t) => ({ pos: move(t, ws(2, 6), L(3) + 0.2, V(0.5, 1.7, -0.15), V(1.55, 1.75, -0.52), easeInOutCubic), tgt: V(2.4, 1.78, -0.6), fov: 42 }),
-    },
-    // ---- 3: "Sell one glass without a fifty-pound licence, | and an informer could turn you in for a reward."
-    {
-      id: 'the gin seller pours a cup',
-      a: L(3), b: ws(3, 7), look: NIGHT, aperture: 3, hand: 1.2,
-      cam: (t) => ({ pos: move(t, L(3), ws(3, 7), V(-0.4, 1.25, 5.3), V(-0.15, 1.2, 4.8)), tgt: HEAD(BARREL, 1.05), fov: 42 }),
-      act: (t, f) => {
-        f.put('seller', BARREL, { face: 'smug', arms: 'coin', coinMark: '', turn: -0.4 });
-        f.put('cust', BARREL.clone().add(V(-0.75, 0, -0.9)), { face: 'smirk', arms: 'raise', turn: 0.5 }, true);
+        f.put('c1', V(-0.6, 0, -6.0), { face: 'neutral', move: 'walk', heading: Math.PI });
+        f.put('c3', V(1.2, 0, -8.5), { face: 'neutral', move: 'idle', heading: -1.2 });
       },
     },
     {
-      id: 'the informer behind them',
-      a: ws(3, 7), b: L(4), look: NIGHT, aperture: 3.5, hand: 1,
-      cam: (t) => ({ pos: move(t, ws(3, 7), L(4), V(1.0, 1.35, 1.9), V(0.95, 1.4, 2.25)), tgt: HEAD(V(0.6, 0, 6.2), 1.25), fov: 40 }),
+      id: 'insert: the proclamation, straight on',
+      a: ws(2, 4), b: L(3), look: NIGHT, aperture: 1.5, hand: 0.6,
+      cam: (t) => ({ pos: move(t, ws(2, 4), L(3) + 0.2, V(BOARD.x - 1.85, 1.78, BOARD.z), V(BOARD.x - 1.3, 1.76, BOARD.z), easeInOutCubic), tgt: V(BOARD.x, 1.62, BOARD.z), fov: 40 }),
+    },
+    // ---- 3: "Get caught, | and an informer could turn you in for a reward."
+    {
+      id: 'a gin seller hands over a cup; a top hat in the dark behind',
+      a: L(3), b: ws(3, 2), look: NIGHT, aperture: 2.6, hand: 1.1,
+      cam: (t) => ({ pos: move(t, L(3), ws(3, 2), V(0.75, 1.5, -2.0), V(0.6, 1.47, -2.4)), tgt: V(-0.85, 1.15, -5.4), fov: 48 }),
       act: (t, f) => {
-        f.put('inf1', V(0.6, 0, 6.2), { face: t < ws(3, 16) ? 'smirk' : 'smug', arms: t < ws(3, 16) ? 'point' : 'coin', armsFrom: 'point', armsK: smoothstep(ws(3, 16), ws(3, 16) + 0.3, t), turn: -0.3 });
-        f.put('seller', BARREL, { face: 'worried', arms: 'coin', turn: 0.6 }, true);
+        const buyer = V(-0.5, 0, -5.75);
+        f.put('seller', SELLER, { face: 'smug', move: 'offer', prop: 'cup', heading: yawTo(SELLER, buyer) });
+        f.put('cust', buyer, { face: 'smirk', move: 'grab', heading: yawTo(buyer, SELLER) });
+        f.put('inf1', V(0.4, 0, -7.2), { face: 'smirk', move: 'peek', heading: yawTo(V(0.4, 0, -7.2), SELLER) });
+      },
+    },
+    {
+      id: 'the informer points, and a coin lands in his palm',
+      a: ws(3, 2), b: L(4), look: NIGHT, aperture: 3, hand: 1,
+      cam: (t) => ({ pos: move(t, ws(3, 2), L(4), V(1.55, 1.55, -4.0), V(1.4, 1.52, -4.35)), tgt: V(0.25, 1.35, -6.4), fov: 40 }),
+      act: (t, f) => {
+        const paid = t >= ws(3, 11) - 0.15;
+        const inf = V(0.25, 0, -6.4);
+        f.put('inf1', inf, { face: paid ? 'smug' : 'determined', move: paid ? 'offer' : 'point', moveFrom: 'point', moveK: smoothstep(ws(3, 10), ws(3, 11), t), prop: paid ? 'coin' : 'none', heading: yawTo(inf, SELLER) + (paid ? 1.0 : 0) });
+        f.put('c4', V(0.85, 0, -7.0), { face: 'neutral', move: 'offer', moveFrom: 'idle', moveK: smoothstep(ws(3, 8), ws(3, 10), t), prop: paid ? 'none' : 'coin', heading: yawTo(V(0.85, 0, -7.0), inf) });
+        f.put('seller', SELLER, { face: 'worried', move: 'scared', heading: yawTo(SELLER, inf) });
       },
     },
     // ---- 4: "Informers prowled every alley. | Gin sellers were dragged off to prison by the dozen."
     {
-      id: 'low: informers prowl',
-      a: L(4), b: ws(4, 4), look: NIGHT, hand: 1.5,
-      cam: (t) => ({ pos: move(t, L(4), ws(4, 4), V(0.5, 0.32, -3.2), V(0.4, 0.35, -3.9)), tgt: V(0.2, 1.6, -9), fov: 56 }),
+      id: 'low: informers prowl with a lantern',
+      a: L(4), b: ws(4, 4), look: NIGHT, hand: 1.4, aperture: 1.5,
+      cam: (t) => ({ pos: move(t, L(4), ws(4, 4), V(0.35, 0.38, -3.3), V(0.3, 0.42, -3.85)), tgt: V(0.2, 1.5, -9), fov: 56 }),
       act: (t, f) => {
         const k = remap(t, L(4) - 0.5, ws(4, 4) + 0.5);
-        f.put('inf1', V(-0.5, 0, lerp(-11, -7.6, k)), { face: 'determined', arms: 'lantern', lanternLit: true, walk: t * 1.6, turn: 0.2 });
-        f.put('inf2', V(0.8, 0, lerp(-12, -8.6, k)), { face: 'angry', arms: 'down', walk: t * 1.6 + 0.5, turn: -0.2 });
+        f.put('inf1', V(-0.45, 0, lerp(-11.5, -7.8, k)), { face: 'determined', move: 'lantern', prop: 'lantern', heading: 0 });
+        f.put('inf2', V(0.75, 0, lerp(-12.4, -8.8, k)), { face: 'angry', move: 'walkQuiet', heading: 0.05 });
       },
     },
     {
-      id: 'a seller dragged off',
-      a: ws(4, 4), b: L(5), look: NIGHT, hand: 1,
-      cam: (t) => ({ pos: drift(V(-0.6, 1.7, 1.2), t), tgt: move(t, ws(4, 4), L(5), V(0.4, 1.1, -3.5), V(0.5, 1.0, -7.0)), fov: 46 }),
+      id: 'a seller is marched to the lock-up',
+      a: ws(4, 4), b: L(5), look: NIGHT, hand: 1, aperture: 1.5,
+      cam: (t) => {
+        const k = easeInOutSine(remap(t, ws(4, 4), L(5)));
+        return { pos: V(-1.95, 1.75, -3.6).lerp(V(-1.9, 1.85, -5.9), k), tgt: V(0.9, 1.05, -6.4).lerp(V(1.6, 1.15, -9.2), k), fov: 50 };
+      },
       act: (t, f) => {
-        const k = remap(t, ws(4, 4) - 0.3, L(5) + 0.3);
-        const z = lerp(-2.8, -7.5, k);
-        f.put('seller', V(0.2, 0, z), { face: 'shock', arms: 'flail', phase: t * 3, walk: t * 1.5, turn: 0.7, emanata: 0.8 });
-        f.put('inf2', V(0.75, 0, z - 0.45), { face: 'angry', arms: 'point', walk: t * 1.5, turn: -0.2 });
+        const k = remap(t, ws(4, 4) - 0.3, L(5) + 0.4);
+        const from = V(0.0, 0, -5.0), to = V(1.35, 0, -8.9);
+        const sp = from.clone().lerp(to, k);
+        const hd = yawTo(from, to);
+        f.put('seller', sp, { face: 'shock', move: 'dragged', heading: hd + 0.4 });
+        f.put('inf2', sp.clone().add(to.clone().sub(from).normalize().multiplyScalar(0.8)), { face: 'angry', move: 'march', heading: hd + Math.PI - 0.5 });
       },
     },
     // ---- 5: "So he had a friend rent the house, | so his name was on nothing."
     {
-      id: 'a friend rents the house',
-      a: L(5), b: ws(5, 8), look: NIGHT, aperture: 2.5, hand: 0.8,
-      cam: (t) => ({ pos: move(t, L(5), ws(5, 8), V(0.4, 1.35, -0.4), V(0.15, 1.3, -0.9)), tgt: V(-2.0, 1.2, -1.3), fov: 44 }),
+      id: 'the landlord gives a friend the key; he hides behind the corner',
+      a: L(5), b: ws(5, 8), look: NIGHT, aperture: 2.4, hand: 0.9,
+      cam: (t) => ({ pos: move(t, L(5), ws(5, 8), V(1.25, 1.5, -0.7), V(1.0, 1.48, -0.95)), tgt: V(-1.4, 1.2, -1.55), fov: 44 }),
       act: (t, f) => {
-        f.put('friend', V(-1.7, 0, -1.45), { face: 'smug', arms: 'coin', turn: 0.5 });
-        f.put('hero', V(-1.55, 0, -0.4), { face: 'smirk', arms: 'cross', turn: -0.4, lean: -0.08 });
+        const handed = t >= ws(5, 5);
+        const land = V(-1.75, 0, -2.25), fr = V(-1.3, 0, -1.05);
+        f.put('c4', land, { face: 'neutral', move: 'offer', prop: handed ? 'none' : 'key', heading: yawTo(land, fr) });
+        f.put('friend', fr, { face: 'smug', move: handed ? 'offer' : 'grab', prop: handed ? 'key' : 'none', heading: yawTo(fr, land) + (handed ? 0.8 : 0) });
+        f.put('hero', V(-1.55, 0, 0.75), { face: 'smirk', move: 'peek', heading: yawTo(V(-1.55, 0, 0.75), fr) });
       },
     },
     {
-      id: 'close: his name on nothing',
-      a: ws(5, 8), b: L(6), look: NIGHT, aperture: 4, shutterMax: 0.25,
-      cam: (t) => ({ pos: move(t, ws(5, 8), L(6), HEAD(V(-1.55, 0, -0.4), 1.3).add(V(1.2, 0.05, 0.6)), HEAD(V(-1.55, 0, -0.4), 1.3).add(V(1.0, 0.03, 0.5))), tgt: HEAD(V(-1.55, 0, -0.4), 1.22), fov: 38 }),
-      act: (t, f) => f.put('hero', V(-1.55, 0, -0.4), { face: 'smug', arms: 'shrug', armsFrom: 'cross', armsK: smoothstep(ws(5, 8), ws(5, 10), t), turn: 0.5 }),
+      id: 'close: finger to his lips',
+      a: ws(5, 8), b: L(6), look: NIGHT, aperture: 4, shutterMax: 0.25, hand: 0.8,
+      cam: (t) => ({ pos: move(t, ws(5, 8), L(6), HEAD(V(-0.55, 0, 0.15)).add(V(1.1, 0.05, 1.35)), HEAD(V(-0.55, 0, 0.15)).add(V(0.92, 0.03, 1.15))), tgt: HEAD(V(-0.55, 0, 0.15), 1.3), fov: 40 }),
+      act: (t, f) => f.put('hero', V(-0.55, 0, 0.15), { face: 'smug', move: 'hush', moveFrom: 'peek', moveK: smoothstep(ws(5, 8), ws(5, 8) + 0.35, t), heading: 0.65 }),
     },
     // ---- 6: "He hung up the cat, | and slid a thin lead pipe under its paw."
     {
-      id: 'he hangs the cat',
-      a: L(6), b: ws(6, 5), look: NIGHT, aperture: 2.5, hand: 1,
-      cam: (t) => ({ pos: move(t, L(6), ws(6, 5), V(-0.2, 1.5, 3.3), V(-0.45, 1.48, 2.95)), tgt: V(-2.1, 1.35, 0.9), fov: 44 }),
+      id: 'he hangs the cat; it drops into place',
+      a: L(6), b: ws(6, 5), look: NIGHT, aperture: 2.5, hand: 0.9,
+      cam: (t) => ({ pos: move(t, L(6), ws(6, 5), V(-0.3, 1.3, 3.6), V(-0.5, 1.35, 3.25)), tgt: V(-1.95, 1.45, 1.0), fov: 44 }),
       act: (t, f) => {
-        f.put('hero', HERO_CAT, { face: 'determined', arms: 'raise', turn: -0.6 });
-        f.world.cat.position.y = 0.9 + 0.25 * (1 - easeOutCubic(remap(t, L(6), ws(6, 4))));
+        f.put('hero', HERO_HAM, { face: 'determined', move: 'hang', heading: yawTo(HERO_HAM, V(-2.25, 0, 1.25)) + 0.35 });
+        f.world.cat.position.y = 0.9 + 0.22 * (1 - easeOutCubic(remap(t, L(6), ws(6, 4) + 0.1)));
       },
     },
     {
-      id: 'macro: the pipe under the paw',
-      a: ws(6, 5), b: L(7), look: NIGHT, aperture: 6, hand: 0.6,
-      cam: (t) => ({ pos: move(t, ws(6, 5), L(7), SPOUT.clone().add(V(0.75, 0.15, -0.65)), SPOUT.clone().add(V(0.6, 0.1, -0.5))), tgt: SPOUT.clone().add(V(-0.12, 0.02, 0.02)), fov: 34 }),
+      id: 'macro: the lead pipe slides in under the paw',
+      a: ws(6, 5), b: END_TEST, look: NIGHT, aperture: 5, hand: 0.6,
+      cam: (t) => ({ pos: move(t, ws(6, 5), END_TEST, SPOUT.clone().add(V(0.8, 0.16, -0.62)), SPOUT.clone().add(V(0.62, 0.1, -0.48))), tgt: SPOUT.clone().add(V(-0.1, 0.03, 0.03)), fov: 34 }),
       act: (t, f) => {
-        f.world.pipe.position.z = 0.05 - 0.35 * (1 - easeOutCubic(remap(t, ws(6, 6), we(6, 9))));
-      },
-    },
-    // ---- 7: "That night, a voice whispered at the window."
-    {
-      id: 'that night: someone comes',
-      a: L(7), b: L(8), look: NIGHT, dissolve: true, hand: 0.5,
-      cam: (t) => {
-        const k = easeInOutSine(remap(t, L(7), L(8) + 0.3));
-        return { pos: V(1.2, 4.6, 7.5).lerp(V(0.9, 3.0, 5.6), k), tgt: V(-1.3, 0.8, 0.2).lerp(V(-1.6, 1.2, 1.2), k), fov: 48 };
-      },
-      act: (t, f) => {
-        const k = easeInOutSine(remap(t, L(7) - 0.4, L(8)));
-        f.put('cust', V(0.6, 0, 5).lerp(CUSTOMER, k), { face: 'worried', arms: 'down', walk: k < 1 ? t * 1.4 : undefined, turn: -0.5, look: -0.5 });
-      },
-    },
-    // ---- 8: "Puss, give me two pennies of gin."
-    {
-      id: 'close: "Puss, give me two pennies of gin"',
-      a: L(8), b: L(9), look: NIGHT, aperture: 4, shutterMax: 0.25, hand: 0.8,
-      cam: (t) => ({ pos: move(t, L(8), L(9), V(-2.05, 1.5, 0.35), V(-2.0, 1.48, 0.55)), tgt: HEAD(CUSTOMER, 1.22), fov: 40 }),
-      act: (t, f) => f.put('cust', CUSTOMER, { face: 'worried', arms: 'coin', coinMark: '', turn: -0.7, look: -0.8, lean: -0.1, talk: mouth(t, L(8), we(8)) }),
-    },
-    // ---- 9: "Two coins dropped into the cat's mouth."
-    {
-      id: 'macro: two coins into the mouth',
-      a: L(9), b: L(10), look: NIGHT, aperture: 5, hand: 0.6, blur: 4,
-      cam: (t) => ({ pos: move(t, L(9), L(10), MOUTH.clone().add(V(1.05, 0.06, -0.75)), MOUTH.clone().add(V(0.88, 0.04, -0.6))), tgt: MOUTH.clone().add(V(0, -0.06, 0.05)), fov: 40 }),
-      act: (t, f) => {
-        f.put('cust', CUSTOMER, { face: 'worried', arms: 'coin', turn: -0.7 });
-        const from = HEAD(CUSTOMER, 1.0).add(V(-0.25, 0, -0.1));
-        [ws(9, 2), ws(9, 4)].forEach((t0, i) => f.flyCoin(i, from, MOUTH, t, t0 - 0.25, t0 + 0.15));
-      },
-    },
-    // ---- 10: "Inside, he poured gin into a funnel, | and it trickled out of the cat's paw."
-    {
-      id: 'inside: he pours into the funnel',
-      a: L(10), b: ws(10, 7), look: ROOM, aperture: 2.5, hand: 1,
-      cam: (t) => ({ pos: move(t, L(10), ws(10, 7), V(-4.9, 1.5, -1.0), V(-4.5, 1.45, -0.6)), tgt: V(-2.9, 1.25, 0.9), fov: 46 }),
-      act: (t, f) => {
-        f.put('hero', INSIDE, { face: 'smug', arms: 'raise', turn: 0.7, look: 0.8 });
-        f.world.funnelGin.scale.y = smoothstep(ws(10, 2), ws(10, 6), t);
-      },
-    },
-    {
-      id: 'the gin trickles out of the paw',
-      a: ws(10, 7), b: L(11), look: NIGHT, aperture: 4.5, hand: 0.8,
-      cam: (t) => ({ pos: move(t, ws(10, 7), L(11), SPOUT.clone().add(V(0.85, -0.02, 0.8)), SPOUT.clone().add(V(0.7, -0.05, 0.65))), tgt: SPOUT.clone().add(V(0, -0.2, 0)), fov: 38 }),
-      act: (t, f) => {
-        f.put('cust', CUSTOMER.clone().add(V(0.05, 0, 0.1)), { face: 'laugh', arms: 'raise', turn: -0.6 });
-        f.pour(smoothstep(ws(10, 8), ws(10, 10), t), 0.32);
-      },
-    },
-    // ---- 11: "By the end of the week, half of London was lining up to whisper at a cat."
-    {
-      id: 'high: the queue down the alley',
-      a: L(11), b: L(12), look: NIGHT, dissolve: true, hand: 0.4,
-      cam: (t) => {
-        const k = easeInOutSine(remap(t, L(11), L(12) + 0.3));
-        return { pos: V(0.4, 6.0, 10.0).lerp(V(0.15, 3.9, 6.8), k), tgt: V(-1.0, 0.6, 2.4).lerp(V(-1.6, 1.0, 1.6), k), fov: 50 };
-      },
-      act: (t, f) => {
-        const q: Who[] = ['cust', 'n1', 'n2', 'c1', 'c2', 'c3', 'seller', 'c4'];
-        q.forEach((w, i) => f.put(w, V(-1.4 + 0.35 * Math.sin(i * 2.1), 0, 1.45 + i * 0.85), { face: i === 0 ? 'worried' : i % 3 === 0 ? 'smirk' : i % 3 === 1 ? 'neutral' : 'laugh', arms: i === 0 ? 'coin' : i % 2 ? 'cross' : 'down', turn: -0.4, tilt: 0.05 * Math.sin(t * 2 + i) }));
-      },
-    },
-    // ---- 12: "The informers came running. | They watched the coins go in. | They watched the gin come out."
-    {
-      id: 'the informers come running',
-      a: L(12), b: ws(12, 4), look: NIGHT, hand: 1.8, shutterMax: 0.4,
-      cam: (t) => ({ pos: move(t, L(12), ws(12, 4), V(0.7, 0.4, -2.0), V(0.6, 0.45, -2.8)), tgt: V(0.3, 1.5, -8), fov: 58 }),
-      act: (t, f) => {
-        const k = remap(t, L(12) - 0.3, ws(12, 4) + 0.2);
-        f.put('inf1', V(-0.2, 0, lerp(-10, -5.2, k)), { face: 'angry', arms: 'flail', phase: t * 4, walk: t * 3, turn: 0.1, lean: 0.12 });
-        f.put('inf2', V(0.9, 0, lerp(-11, -6.4, k)), { face: 'determined', arms: 'flail', phase: t * 4 + 0.5, walk: t * 3 + 0.5, turn: -0.1, lean: 0.12 });
-      },
-    },
-    {
-      id: 'they watch the coins go in',
-      a: ws(12, 4), b: ws(12, 10), look: NIGHT, aperture: 3, hand: 1,
-      cam: (t) => ({ pos: move(t, ws(12, 4), ws(12, 10), V(1.9, 1.4, -1.4), V(1.75, 1.42, -1.0)), tgt: V(-1.8, 1.4, 1.3), fov: 44 }),
-      act: (t, f) => {
-        f.put('inf1', V(1.55, 0, 0.0), { face: 'shock', arms: 'down', turn: -0.6, look: -0.8 }, true);
-        f.put('inf2', V(1.85, 0, -0.55), { face: 'worried', arms: 'cross', turn: -0.6, look: -0.8 }, true);
-        f.put('c1', CUSTOMER, { face: 'neutral', arms: 'coin', turn: -0.7 });
-        f.put('c2', CUSTOMER.clone().add(V(0.15, 0, 0.9)), { face: 'smirk', arms: 'cross', turn: -0.5 });
-        f.flyCoin(0, HEAD(CUSTOMER, 1.0).add(V(-0.25, 0, -0.1)), MOUTH, t, ws(12, 7) - 0.25, ws(12, 7) + 0.15);
-      },
-    },
-    {
-      id: 'they watch the gin come out',
-      a: ws(12, 10), b: L(13), look: NIGHT, aperture: 4, hand: 1, shutterMax: 0.25,
-      cam: (t) => ({ pos: move(t, ws(12, 10), L(13), HEAD(V(1.55, 0, 0), 1.3).add(V(-1.25, 0, -0.9)), HEAD(V(1.55, 0, 0), 1.3).add(V(-1.0, 0, -0.72))), tgt: HEAD(V(1.7, 0, -0.25), 1.2), fov: 40 }),
-      act: (t, f) => {
-        f.put('inf1', V(1.55, 0, 0.0), { face: 'shock', arms: 'down', turn: -0.4, look: -0.6, emanata: 1 });
-        f.put('inf2', V(1.85, 0, -0.55), { face: 'shock', arms: 'cross', turn: -0.4, look: -0.6 });
-      },
-    },
-    // ---- 13: "But you see, | to take someone to court, an informer had to swear who sold him the gin."
-    {
-      id: 'the rule: swear who sold it',
-      a: L(13), b: L(14), look: NIGHT, aperture: 3, hand: 1,
-      cam: (t) => {
-        const k = easeInOutSine(remap(t, L(13), L(14)));
-        return { pos: V(1.3, 1.45, 4.8).lerp(V(0.7, 1.45, 4.0), k), tgt: V(-1.5, 1.4, 0.9).lerp(V(-2.1, 1.45, 0.6), k), fov: lerp(46, 40, k) };
-      },
-      act: (t, f) => {
-        f.put('inf1', V(-0.55, 0, 1.3), { face: 'worried', arms: t < ws(13, 12) ? 'down' : 'point', armsFrom: 'down', armsK: smoothstep(ws(13, 12), ws(13, 12) + 0.3, t), turn: -0.6, look: -0.7 });
-        f.put('inf2', V(-0.2, 0, 2.1), { face: 'worried', arms: 'cross', turn: -0.6 });
-      },
-    },
-    // ---- 14: "Nobody had seen a face. | Nobody knew a name."
-    {
-      id: 'from inside: a face at the glass, the room dark',
-      a: L(14), b: ws(14, 5), look: ROOM, aperture: 2, hand: 0.8,
-      cam: (t) => ({ pos: move(t, L(14), ws(14, 5), V(-4.6, 1.5, -0.6), V(-4.1, 1.5, -0.35)), tgt: V(-2.4, 1.45, 0), fov: 42 }),
-      act: (t, f) => {
-        f.world.candle.intensity = 0;
-        f.world.candleFlame.visible = false;
-        f.put('inf1', V(-1.9, 0, 0.05), { face: 'worried', arms: 'grope', turn: 0, look: 0, lean: -0.06 });
-      },
-    },
-    {
-      id: 'the informers give up',
-      a: ws(14, 5), b: L(15), look: NIGHT, aperture: 3, hand: 1,
-      cam: (t) => ({ pos: move(t, ws(14, 5), L(15), V(0.9, 1.4, 3.0), V(0.7, 1.4, 2.7)), tgt: V(-1.2, 1.35, 1.0), fov: 44 }),
-      act: (t, f) => {
-        f.put('inf1', V(-1.1, 0, 0.7), { face: 'worried', arms: 'shrug', turn: 0.2 });
-        f.put('inf2', V(-0.6, 0, 1.6), { face: 'angry', arms: 'shrug', turn: -0.3 });
-      },
-    },
-    // ---- 15: "And you can't arrest a cat."
-    {
-      id: 'end: the cat grins, pull back to the moon',
-      a: L(15), b: END, look: NIGHT, aperture: 3, hand: 0.5,
-      cam: (t) => {
-        const k1 = easeInOutCubic(remap(t, L(15), we(15) - 0.1));
-        const k2 = easeOutCubic(remap(t, we(15) - 0.1, END + 0.3));
-        const p = CAT.clone().add(V(1.6, 0.12, 0.35)).lerp(CAT.clone().add(V(1.2, 0.1, 0.25)), k1).lerp(V(1.4, 3.6, 7.5), k2);
-        const g = CAT.clone().lerp(V(-0.6, 3.2, -4), k2);
-        return { pos: p, tgt: g, fov: lerp(36, 50, k2) };
-      },
-      act: (t, f) => {
-        f.put('inf1', V(-1.2, 0, 2.6), { face: 'worried', arms: 'shrug', turn: -0.6 });
-        f.put('inf2', V(-0.8, 0, 3.2), { face: 'angry', arms: 'cross', turn: -0.5 });
+        f.world.pipe.position.z = 0.05 - 0.35 * (1 - easeOutCubic(remap(t, ws(6, 6), we(6, 10))));
       },
     },
   ];
   joinAt(S, 'hook', ws(0, 8), 1.0);
   joinAt(S, 'he hangs the cat', ws(6, 5), 1.0);
-  joinAt(S, 'they watch the coins', ws(12, 10), 0.9);
   return S;
 }
 
@@ -502,7 +390,8 @@ export class Film {
   scene = new THREE.Scene();
   world: World;
   sky = new Sky();
-  cast: Record<Who, Actor>;
+  cast: Record<Who, ActorLike>;
+  style: Style;
   hemi = new THREE.HemisphereLight();
   key = new THREE.DirectionalLight('#ffffff', 1);
   fog = new THREE.FogExp2('#000000', 0.01);
@@ -514,11 +403,12 @@ export class Film {
   private curT = 0;
   private probeCams = [new THREE.PerspectiveCamera(), new THREE.PerspectiveCamera()];
 
-  static create(canvas: HTMLCanvasElement, o: { width: number; height: number; scale: number }) {
-    return new Film(canvas, o);
+  static create(canvas: HTMLCanvasElement, o: { width: number; height: number; scale: number }, style: Style = 'bean') {
+    return new Film(canvas, o, style);
   }
 
-  private constructor(canvas: HTMLCanvasElement, o: { width: number; height: number; scale: number }) {
+  private constructor(canvas: HTMLCanvasElement, o: { width: number; height: number; scale: number }, style: Style) {
+    this.style = style;
     this.core = new Core(canvas, o);
     this.shots = shots();
     this.trim = TRIM.night;
@@ -536,20 +426,22 @@ export class Film {
     this.world = buildWorld(s);
     // our cast: bean heads in skin tones, 1730s London clothes, the channel's colours (deep green, wine, mustard, cream)
     const B = { bean: 1 };
-    this.cast = {
-      hero: new Actor({ ...B, skin: '#f0c8a0', body: '#2f5a48', shirt: '#efe6d2', hat: 'tricorn', hatColor: '#2a2228', hatStripes: '#d6aa4a', hair: '#5a3422', waistcoat: true, height: 1.6, seed: 1 }),
-      n1: new Actor({ ...B, skin: '#e9b98e', body: '#8a2e3a', shirt: '#f2e8d4', hat: 'bonnet', hatColor: '#f2ead8', hatStripes: '#8a2e3a', hair: '#8a4a2a', apron: '#e6dcc4', blush: true, height: 1.45, seed: 2 }),
-      n2: new Actor({ ...B, skin: '#c98e62', body: '#5a4a6e', shirt: '#e8dcc0', hat: 'flatcap', hatColor: '#6a5a3a', hair: '#2a1e18', belly: 0.6, mustache: true, height: 1.55, seed: 3 }),
-      inf1: new Actor({ ...B, skin: '#ead0b8', body: '#24222c', shirt: '#d8d0c0', hat: 'tophat', hatColor: '#18161c', hair: '#3a3030', mustache: true, height: 1.72, seed: 4 }),
-      inf2: new Actor({ ...B, skin: '#d4a47c', body: '#3a2c28', shirt: '#cfc4ae', hat: 'tricorn', hatColor: '#1c1a20', hair: '#1e1614', height: 1.62, seed: 5 }),
-      cust: new Actor({ ...B, skin: '#b67a50', body: '#6a5a3c', shirt: '#e2d6bc', hat: 'beanie', hatColor: '#8a3a2a', hair: '#1e1410', scarf: '#d6aa4a', scarfDots: '#8a3a2a', height: 1.5, seed: 6 }),
-      seller: new Actor({ ...B, skin: '#f2cfae', body: '#2e6a6a', shirt: '#f0e6d0', hat: 'bonnet', hatColor: '#efe4d0', hair: '#c26a32', apron: '#d8ccb0', blush: true, height: 1.45, seed: 7 }),
-      friend: new Actor({ ...B, skin: '#a86c44', body: '#7a5a2a', shirt: '#efe6d2', hat: 'cap', hatColor: '#3a4a5a', hair: '#1a1210', waistcoat: true, height: 1.58, seed: 8 }),
-      c1: new Actor({ ...B, skin: '#e2b088', body: '#4a5a3a', shirt: '#e8dcc4', hat: 'flatcap', hatColor: '#4a3a2e', hatStripes: '#6a5a44', hair: '#6a3a1e', height: 1.52, seed: 9 }),
-      c2: new Actor({ ...B, skin: '#8e5a3a', body: '#6e2e2e', shirt: '#e6dac2', hat: 'beanie', hatColor: '#2e4a5a', hair: '#14100e', height: 1.6, seed: 10 }),
-      c3: new Actor({ ...B, skin: '#f4d6b8', body: '#5a3a5a', shirt: '#efe4d0', hat: 'bonnet', hatColor: '#e8dcc8', hair: '#d8a050', blush: true, height: 1.42, seed: 11 }),
-      c4: new Actor({ ...B, skin: '#c6946a', body: '#3a4a6a', shirt: '#e4d8be', hat: 'tricorn', hatColor: '#3a2a24', hair: '#4a2a1a', belly: 0.4, height: 1.58, seed: 12 }),
+    const mk = (sp: CastSpec): ActorLike => (style === 'engrave' ? new EngraveActor(sp) : style === 'toy' ? new ToyActor(sp) : style === 'shadow' ? new ShadowActor(sp) : style === 'carica' ? new CaricatureActor(sp) : style === 'clay' ? new CaricatureActor(sp, true) : style === 'rounded' ? new RoundedActor(sp) : new Actor(sp));
+    const cast0: Record<Who, CastSpec> = {
+      hero: { ...B, skin: '#f0c8a0', body: '#2f5a48', shirt: '#efe6d2', hat: 'tricorn', hatColor: '#2a2228', hatStripes: '#d6aa4a', hair: '#5a3422', waistcoat: true, height: 1.6, seed: 1 },
+      n1: { ...B, skin: '#e9b98e', body: '#8a2e3a', shirt: '#f2e8d4', hat: 'bonnet', hatColor: '#f2ead8', hatStripes: '#8a2e3a', hair: '#8a4a2a', apron: '#e6dcc4', blush: true, height: 1.45, seed: 2 },
+      n2: { ...B, skin: '#c98e62', body: '#5a4a6e', shirt: '#e8dcc0', hat: 'flatcap', hatColor: '#6a5a3a', hair: '#2a1e18', belly: 0.6, mustache: true, height: 1.55, seed: 3 },
+      inf1: { ...B, skin: '#ead0b8', body: '#24222c', shirt: '#d8d0c0', hat: 'tophat', hatColor: '#18161c', hair: '#3a3030', mustache: true, height: 1.72, seed: 4 },
+      inf2: { ...B, skin: '#d4a47c', body: '#3a2c28', shirt: '#cfc4ae', hat: 'tricorn', hatColor: '#1c1a20', hair: '#1e1614', height: 1.62, seed: 5 },
+      cust: { ...B, skin: '#b67a50', body: '#6a5a3c', shirt: '#e2d6bc', hat: 'beanie', hatColor: '#8a3a2a', hair: '#1e1410', scarf: '#d6aa4a', scarfDots: '#8a3a2a', height: 1.5, seed: 6 },
+      seller: { ...B, skin: '#f2cfae', body: '#2e6a6a', shirt: '#f0e6d0', hat: 'bonnet', hatColor: '#efe4d0', hair: '#c26a32', apron: '#d8ccb0', blush: true, height: 1.45, seed: 7 },
+      friend: { ...B, skin: '#a86c44', body: '#7a5a2a', shirt: '#efe6d2', hat: 'cap', hatColor: '#3a4a5a', hair: '#1a1210', waistcoat: true, height: 1.58, seed: 8 },
+      c1: { ...B, skin: '#e2b088', body: '#4a5a3a', shirt: '#e8dcc4', hat: 'flatcap', hatColor: '#4a3a2e', hatStripes: '#6a5a44', hair: '#6a3a1e', height: 1.52, seed: 9 },
+      c2: { ...B, skin: '#8e5a3a', body: '#6e2e2e', shirt: '#e6dac2', hat: 'beanie', hatColor: '#2e4a5a', hair: '#14100e', height: 1.6, seed: 10 },
+      c3: { ...B, skin: '#f4d6b8', body: '#5a3a5a', shirt: '#efe4d0', hat: 'bonnet', hatColor: '#e8dcc8', hair: '#d8a050', blush: true, height: 1.42, seed: 11 },
+      c4: { ...B, skin: '#c6946a', body: '#3a4a6a', shirt: '#e4d8be', hat: 'tricorn', hatColor: '#3a2a24', hair: '#4a2a1a', belly: 0.4, height: 1.58, seed: 12 },
     };
+    this.cast = Object.fromEntries(Object.entries(cast0).map(([k, v]) => [k, mk(v)])) as Record<Who, ActorLike>;
     for (const a of Object.values(this.cast)) {
       s.add(a.mesh, a.blob);
       a.hide();
@@ -561,8 +453,19 @@ export class Film {
   put(who: Who, p: THREE.Vector3, pose: Pose, flip = false) {
     const a = this.cast[who];
     a.place(p.x, p.y, p.z, this.core.camera, flip);
+    (a as { time?: number }).time = this.curT;
     if (this.redraw) a.draw(this.alive(who, pose)); // drawn once a frame, not per motion-blur subframe
     this.placed.add(who);
+  }
+
+  /** Each test style's light: engravings in warm, paler, low-saturation daylight-on-paper tones; shadow puppets
+   *  backlit amber, as on a lit screen; the toys and the beans keep the night as built. */
+  private restyle(L: Look): Look {
+    if (this.style === 'engrave')
+      return { ...L, tint: [1, 1, 1], fog: '#6a5a48', clear: '#6a5a48', ink: 1, grade: { ...L.grade, sat: 0.55, warm: 0.06, lift: 0.14, liftTint: [1.1, 1.0, 0.85] }, sky: { ...L.sky, top: '#3a3448', horizon: '#8a7a68', bottom: '#6a5a48' } };
+    if (this.style === 'shadow')
+      return { ...L, hemiSky: '#ffb070', hemiGround: '#6a2a10', hemi: 1.4, keyColor: '#ffc080', fog: '#e8902a', fogDensity: 0.05, clear: '#e8902a', tint: [1, 1, 1], grade: { ...L.grade, sat: 1.1, warm: 0.08, liftTint: [1.2, 0.9, 0.7] }, sky: { ...L.sky, top: '#c0501a', horizon: '#ffb050', bottom: '#e8902a', stars: 0, bands: 0 } };
+    return L;
   }
 
   /** The props the shots move, back to rest before each shot acts. */
@@ -703,7 +606,7 @@ export class Film {
     const tc = (globalThis as { __thumbCam?: { pos: number[]; tgt: number[]; fov: number } | null }).__thumbCam;
     // a joined shot: the part on screen for the action, lens and handheld; inside the move, the two looks blended
     const bl = this.blendAt(shot, t);
-    const p: Shot = { ...(shot.part ? shot.part(t) : shot), look: bl.look, aperture: bl.aperture };
+    const p: Shot = { ...(shot.part ? shot.part(t) : shot), look: this.restyle(bl.look), aperture: bl.aperture };
     const cam = tc ? { pos: V(tc.pos[0], tc.pos[1], tc.pos[2]), tgt: V(tc.tgt[0], tc.tgt[1], tc.tgt[2]), fov: tc.fov } : handheld(shot.cam(t), t, p.hand ?? 1);
     this.aim(this.core.camera, cam); // before act: put() turns the cast to face this camera
     this.placed.clear();
@@ -762,7 +665,7 @@ export class Film {
       const m = s0.mix ? s0.mix(t) : null;
       if (m) return blendObj(gradeOf(m.A), gradeOf(m.B), m.k) as Grade; // inside a join's move the grade travels too
       const s = s0.part ? s0.part(t) : s0;
-      const g: Grade = { ...DEFAULT_GRADE, ...s.look.grade, ...(s.grade ? s.grade(t) : {}) };
+      const g: Grade = { ...DEFAULT_GRADE, ...this.restyle(s.look).grade, ...(s.grade ? s.grade(t) : {}) };
       for (const k of ['exposure', 'gamma', 'lift', 'contrast', 'sat'] as const) g[k] = (g[k] ?? 1) * (this.trim[k] ?? 1);
       return g;
     };
