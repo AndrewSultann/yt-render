@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+  actions: read
 jobs:
   plan:
     runs-on: ubuntu-latest
@@ -27,10 +28,19 @@ jobs:
         c: ${{ fromJson(needs.plan.outputs.chunks) }}
     steps:
       - uses: actions/checkout@v4
+      - name: Reuse this part from an earlier run
+        id: reuse
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          R=$(cat film.reuse 2>/dev/null || true)
+          if [ -n "$R" ] && gh run download "$R" -R ${{ github.repository }} -n p${{ matrix.c.i }} -D parts 2>/dev/null && ls parts/*.mp4; then echo "have=1" >> $GITHUB_OUTPUT; fi
       - uses: actions/setup-node@v4
+        if: steps.reuse.outputs.have != '1'
         with: { node-version: 20, cache: npm }
       - run: npm ci
+        if: steps.reuse.outputs.have != '1'
       - name: Render frames ${{ matrix.c.a }} to ${{ matrix.c.b }}
+        if: steps.reuse.outputs.have != '1'
         env: { RGL: swangle }
         run: |
           node scripts/render.mjs --id $(cat film.id) --name part --quality $(cat film.quality) --scale 1 --from ${{ matrix.c.a }} --to ${{ matrix.c.b }} --concurrency 2

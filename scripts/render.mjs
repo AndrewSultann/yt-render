@@ -41,7 +41,6 @@ try {
     inputProps,
     chromiumOptions,
     concurrency: Number(opt('--concurrency', 2)),
-    timeoutInMilliseconds: 180000,
     frameRange: from !== null ? [Number(from), Number(to ?? composition.durationInFrames - 1)] : null,
     onProgress: ({ progress }) => {
       const p = Math.floor(progress * 20);
