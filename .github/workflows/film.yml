@@ -31,7 +31,7 @@ jobs:
         with: { node-version: 20, cache: npm }
       - run: npm ci
       - name: Render frames ${{ matrix.c.a }} to ${{ matrix.c.b }}
-        env: { RGL: swiftshader }
+        env: { RGL: swiftshader, CHROME: /usr/bin/google-chrome }
         run: |
           node scripts/render.mjs --id $(cat film.id) --name part --quality $(cat film.quality) --scale 1 --from ${{ matrix.c.a }} --to ${{ matrix.c.b }} --concurrency 2
           mkdir -p parts && mv out/*/part.mp4 parts/p$(printf %03d ${{ matrix.c.i }}).mp4
