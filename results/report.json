@@ -1,0 +1,72 @@
+[
+ {
+  "line": "The informers came running. They watched the coins go in. They watched the gin come out.",
+  "takes": [
+   {
+    "file": "l0_r0_t1.wav",
+    "score": 1.0,
+    "secs": 5.72,
+    "heard": " The informers came running, they watched the coins go in, they watched the gin come out."
+   },
+   {
+    "file": "l0_r0_t5.wav",
+    "score": 1.0,
+    "secs": 5.88,
+    "heard": " The informers came running.  They watched the coins go in.  They watched the gin come out."
+   },
+   {
+    "file": "l0_r0_t4.wav",
+    "score": 0.938,
+    "secs": 5.76,
+    "heard": " The informers came running. They watched the coins go in. They watched the gen come out."
+   },
+   {
+    "file": "l0_r0_t0.wav",
+    "score": 0.938,
+    "secs": 6.08,
+    "heard": " The informers came running. They watched the coins go in. They watched the jean come out."
+   },
+   {
+    "file": "l0_r0_t3.wav",
+    "score": 0.875,
+    "secs": 5.92,
+    "heard": " Then farmers came running, they watched the coins go in, they watched the gin come out."
+   }
+  ]
+ },
+ {
+  "line": "But you see, to report a gin seller, an informer had to name the person renting the house.",
+  "takes": [
+   {
+    "file": "l1_r0_t2.wav",
+    "score": 1.0,
+    "secs": 6.04,
+    "heard": " But you see, to report a gin seller, an informer had to name the person renting the house."
+   },
+   {
+    "file": "l1_r0_t5.wav",
+    "score": 0.944,
+    "secs": 5.88,
+    "heard": " But you see, to report a gene seller, an informer had to name the person renting the house"
+   },
+   {
+    "file": "l1_r0_t0.wav",
+    "score": 0.944,
+    "secs": 6.12,
+    "heard": " But you see, to report a gene seller, an informer had to name the person renting the house."
+   },
+   {
+    "file": "l1_r0_t4.wav",
+    "score": 0.944,
+    "secs": 6.4,
+    "heard": " But you see, to report a gene seller, an informer had to name the person renting the house"
+   },
+   {
+    "file": "l1_r0_t3.wav",
+    "score": 0.944,
+    "secs": 6.68,
+    "heard": " But you see, to report a gene seller, an informer had to name the person renting the house."
+   }
+  ]
+ }
+]
