@@ -1,0 +1,68 @@
+{
+ "_about": "The mix for scripts/mix.py: the narration, one music bed under it, and a few effects on story actions. Times in seconds. Each event: [file in public/<film>/sfx/, when its peak lands, the peak's offset in the file, gain dB, trim [from, to] or null, fade-out s].",
+ "end": 54.1,
+ "music": "music.mp3",
+ "bed_under": 17.7,
+ "voice_eq": "bass=g=2:f=150:w=0.7,highshelf=g=2:f=6000:w=0.7",
+ "events": [
+  [
+   "puff_2.wav",
+   0.76,
+   0.35,
+   -11,
+   null,
+   0.1
+  ],
+  [
+   "whoosh_fly1.wav",
+   7.49,
+   0.53,
+   -12,
+   null,
+   0.3
+  ],
+  [
+   "puff_1.wav",
+   13.27,
+   0.35,
+   -9,
+   null,
+   0.1
+  ],
+  [
+   "hammer_1.wav",
+   24.51,
+   1.13,
+   -3,
+   [
+    0.9,
+    1.6
+   ],
+   0.15
+  ],
+  [
+   "boom.wav",
+   37.89,
+   0.02,
+   -8,
+   null,
+   0.6
+  ],
+  [
+   "whoomph.wav",
+   43.45,
+   0.48,
+   -10,
+   null,
+   0.4
+  ],
+  [
+   "bomb.wav",
+   47.68,
+   0.01,
+   -9,
+   null,
+   0.4
+  ]
+ ]
+}
