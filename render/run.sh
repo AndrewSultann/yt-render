@@ -66,7 +66,16 @@ ffmpeg -loglevel error -y -i "$W/source.mp4" -c:v libx264 -preset veryfast -crf 
 # fixed narrator voice (Kokoro), mixed over the video's own sound
 python3 "$HERE/narrate.py" "$W/spec.json" "$W/even.mp4" "$W/project/episode.mp4" "$W"
 if [ "$(spec aspect)" = "16:9" ]; then
-  # long video: no burned-in captions or end card; Andrew's overlay in the corner, then straight back
+  # long video: phrase captions in the lower third (no end card); Andrew's overlay in the corner, then straight back
+  ffmpeg -loglevel error -y -i "$W/project/episode.mp4" -vn -ac 1 -ar 16000 "$W/audio.wav"
+  python3 "$HERE/transcribe.py" "$W/audio.wav" "$W/spec.json" "$W/words.json"
+  mkdir -p "$W/fonts"
+  [ -f "$W/fonts/Anton-Regular.ttf" ] || curl -sfL -o "$W/fonts/Anton-Regular.ttf" https://github.com/google/fonts/raw/main/ofl/anton/Anton-Regular.ttf || true
+  if python3 "$HERE/longcaps.py" "$W/words.json" "$W/project/episode.mp4" "$W/captioned.mp4" "$W/fonts"; then
+    mv "$W/captioned.mp4" "$W/project/episode.mp4"
+  else
+    echo "longcaps failed: sending the long video without captions" >&2
+  fi
   python3 "$HERE/overlay.py" "$W/spec.json" "$W/clips.json" "$W/project/episode.mp4" "$W/final.mp4"
   mkdir -p "$GITHUB_WORKSPACE/out" && cp "$W/final.mp4" "$GITHUB_WORKSPACE/out/"
   trap - ERR
